@@ -141,12 +141,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = useCallback(() => {
-    setUser(null);
-    setToken(null);
-    setActiveRole(null);
-    localStorage.removeItem('faceattend_token');
-    localStorage.removeItem('faceattend_user');
+  const logout = useCallback(async () => {
+    try {
+      const savedToken = localStorage.getItem('faceattend_token');
+      if (savedToken) {
+        await api.post('/auth/logout', null, {
+          headers: { Authorization: `Bearer ${savedToken}` }
+        });
+      }
+    } catch {
+      // Ignored: network failure still cleans local state
+    } finally {
+      setUser(null);
+      setToken(null);
+      setActiveRole(null);
+      localStorage.removeItem('faceattend_token');
+      localStorage.removeItem('faceattend_user');
+    }
   }, []);
 
   const refreshUser = useCallback(async () => {

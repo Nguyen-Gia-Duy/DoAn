@@ -1,11 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import DataTable, { Column } from '../../components/DataTable';
 import { AuditLog } from '../../types';
-import { INITIAL_AUDIT_LOGS } from '../../services/mockData';
-import { FileText, Shield, Clock } from 'lucide-react';
+import api from '../../services/api';
+import { AlertCircle, FileText } from 'lucide-react';
 
 export const AuditLogsPage: React.FC = () => {
-  const [logs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.get('/audit-logs')
+      .then((response) => {
+        if (isMounted) setLogs(response.data);
+      })
+      .catch((requestError) => {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể tải nhật ký hệ thống.');
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => { isMounted = false; };
+  }, []);
 
   const columns: Column<AuditLog>[] = [
     {
@@ -47,7 +64,7 @@ export const AuditLogsPage: React.FC = () => {
     {
       header: 'Địa chỉ IP',
       accessorKey: 'ip_address',
-      cell: (i) => <span className="font-mono text-xs text-slate-400">{i.ip_address || '127.0.0.1'}</span>,
+      cell: (i) => <span className="font-mono text-xs text-slate-400">{i.ip_address || '—'}</span>,
     },
   ];
 
@@ -63,7 +80,8 @@ export const AuditLogsPage: React.FC = () => {
         </p>
       </div>
 
-      <DataTable
+      {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{error}</p>}
+      {loading ? <p className="text-sm text-slate-500">Đang tải nhật ký...</p> : <DataTable
         columns={columns}
         data={logs}
         searchPlaceholder="Tìm kiếm nhật ký theo người dùng, hành động..."
@@ -72,7 +90,7 @@ export const AuditLogsPage: React.FC = () => {
           item.user_name.toLowerCase().includes(q.toLowerCase()) ||
           item.entity_type.toLowerCase().includes(q.toLowerCase())
         }
-      />
+      />}
     </div>
   );
 };

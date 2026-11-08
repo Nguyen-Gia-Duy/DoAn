@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   TrendingUp,
   AlertTriangle,
+  AlertCircle,
   Clock,
   CheckCircle2,
   ShieldAlert,
@@ -14,11 +15,11 @@ import {
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts';
 import api from '../../services/api';
 import { AdminDashboardData } from '../../types';
-import { INITIAL_STUDENTS, INITIAL_LECTURERS, INITIAL_DEPARTMENTS, INITIAL_CLASS_SECTIONS, INITIAL_SUBJECTS, INITIAL_ATTENDANCE_SESSIONS, INITIAL_AUDIT_LOGS } from '../../services/mockData';
 
 export const AdminDashboardPage: React.FC = () => {
   const [stats, setStats] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchDashboard = async () => {
@@ -35,36 +36,7 @@ export const AdminDashboardPage: React.FC = () => {
           throw new Error('Dữ liệu API dashboard chưa đầy đủ cấu trúc.');
         }
       } catch (err) {
-        // Fallback calculated from seed data
-        setStats({
-          total_students: INITIAL_STUDENTS.length,
-          total_lecturers: INITIAL_LECTURERS.length,
-          total_departments: INITIAL_DEPARTMENTS.length,
-          total_class_sections: INITIAL_CLASS_SECTIONS.length,
-          total_subjects: INITIAL_SUBJECTS.length,
-          total_attendance_sessions: INITIAL_ATTENDANCE_SESSIONS.length,
-          overall_attendance_rate: 88.5,
-          today_sessions_count: 1,
-          late_count: 2,
-          absent_count: 1,
-          failed_attempts_count: 1,
-          attendance_trends: [
-            { date: 'Thứ 2', present: 28, late: 2, absent: 1 },
-            { date: 'Thứ 3', present: 32, late: 4, absent: 2 },
-            { date: 'Thứ 4', present: 30, late: 1, absent: 0 },
-            { date: 'Thứ 5', present: 29, late: 3, absent: 2 },
-            { date: 'Thứ 6', present: 34, late: 2, absent: 1 },
-            { date: 'Thứ 7', present: 22, late: 1, absent: 1 },
-            { date: 'Hôm nay', present: 31, late: 3, absent: 1 },
-          ],
-          recent_activities: INITIAL_AUDIT_LOGS.map((l) => ({
-            id: l.id,
-            action: l.action,
-            user_name: l.user_name,
-            entity_type: l.entity_type,
-            created_at: new Date(l.created_at).toLocaleDateString('vi-VN'),
-          })),
-        });
+        setError((err as any).response?.data?.detail || 'Không thể tải dữ liệu dashboard từ máy chủ.');
       } finally {
         setLoading(false);
       }
@@ -72,12 +44,16 @@ export const AdminDashboardPage: React.FC = () => {
     fetchDashboard();
   }, []);
 
-  if (loading || !stats) {
+  if (loading) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
         <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
       </div>
     );
+  }
+
+  if (error || !stats) {
+    return <div role="alert" className="p-8 flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{error || 'Chưa có dữ liệu dashboard.'}</div>;
   }
 
   const statCards = [

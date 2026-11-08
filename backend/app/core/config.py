@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     MIN_FACE_SIZE: int = 60
     BLUR_LAPLACIAN_THRESHOLD: float = 100.0
     LIVENESS_CONFIDENCE_THRESHOLD: float = 0.75
+    PAD_MODEL_DIR: str = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+        "models",
+        "pad",
+    )
+    PAD_CHALLENGE_TTL_SECONDS: int = 90
+    ATTENDANCE_ROUND_WINDOW_MINUTES: int = 15
+    ATTENDANCE_RECONCILE_INTERVAL_SECONDS: int = 30
 
     # SMTP Gmail
     SMTP_HOST: str = "smtp.gmail.com"
@@ -67,6 +75,8 @@ class Settings(BaseSettings):
     EMAILS_FROM_NAME: str = "Hệ thống FaceAttend Enterprise"
     OTP_EXPIRE_MINUTES: int = 10
     OTP_MAX_ATTEMPTS: int = 5
+    OTP_RESEND_COOLDOWN_SECONDS: int = 60
+    OTP_MAX_SENDS_PER_HOUR: int = 5
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [

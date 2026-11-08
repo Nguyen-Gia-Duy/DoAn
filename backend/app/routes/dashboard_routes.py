@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
 from backend.app.core.dependencies import get_current_user, require_roles
@@ -16,5 +16,9 @@ def get_lecturer_dashboard(current_user: User = Depends(get_current_user), db: S
     return dashboard_controller.get_lecturer_dashboard(current_user, db)
 
 @router.get("/student", summary="Dữ liệu Dashboard Sinh viên", dependencies=[Depends(require_roles(["STUDENT"]))])
-def get_student_dashboard(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return dashboard_controller.get_student_dashboard(current_user, db)
+def get_student_dashboard(
+    semester_id: int | None = Query(default=None, gt=0),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return dashboard_controller.get_student_dashboard(current_user, db, semester_id)

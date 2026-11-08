@@ -12,11 +12,8 @@ class EmailService:
     @staticmethod
     def send_email(to_email: str, subject: str, html_body: str) -> bool:
         if not settings.SMTP_USER or not settings.SMTP_PASSWORD:
-            logger.warning(
-                f"[SMTP Simulation] Chưa cấu hình SMTP_PASSWORD trong .env. "
-                f"Nội dung email gửi tới '{to_email}' với tiêu đề '{subject}'."
-            )
-            return True
+            logger.warning("SMTP Gmail chưa được cấu hình; email không được gửi.")
+            return False
 
         try:
             msg = MIMEMultipart("alternative")
@@ -32,15 +29,15 @@ class EmailService:
                 server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
                 server.sendmail(settings.EMAILS_FROM_EMAIL, to_email, msg.as_string())
             
-            logger.info(f"Đã gửi email thành công tới {to_email}")
+            logger.info("Đã gửi email qua Gmail SMTP thành công.")
             return True
-        except Exception as e:
-            logger.error(f"Lỗi khi gửi email tới {to_email}: {e}")
+        except Exception:
+            logger.error("Gửi email qua Gmail SMTP thất bại.")
             return False
 
     @classmethod
     def send_otp_email(cls, to_email: str, recipient_name: str, otp_code: str, purpose_text: str = "kích hoạt tài khoản") -> bool:
-        subject = f"[{settings.PROJECT_NAME}] Mã xác thực OTP ({otp_code})"
+        subject = f"[{settings.PROJECT_NAME}] Mã xác thực OTP"
         html_body = f"""
         <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;">
             <div style="text-align: center; margin-bottom: 24px;">

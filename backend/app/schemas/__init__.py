@@ -3,24 +3,15 @@ from backend.app.schemas.auth import (
     ResendOTPRequest, ForgotPasswordRequest, ResetPasswordRequest, ChangePasswordRequest, UserProfileResponse
 )
 from backend.app.schemas.academic import (
-    DepartmentCreate, DepartmentResponse,
-    AdministrativeClassCreate, AdministrativeClassResponse,
-    StudentCreate, StudentResponse,
-    LecturerCreate, LecturerResponse,
-    SubjectCreate, SubjectResponse,
-    SemesterCreate, SemesterResponse,
-    ClassroomCreate, ClassroomResponse,
-    ClassSectionCreate, ClassSectionResponse,
-    EnrollmentCreate, EnrollmentResponse,
-    ScheduleCreate, ScheduleResponse,
-    ScheduleChangeLogCreate, ScheduleChangeLogResponse
+    DepartmentCreate, DepartmentUpdate, AdministrativeClassCreate, AdministrativeClassUpdate,
+    StudentCreate, LecturerCreate, LecturerUpdate, LecturerAccountStatusUpdate,
+    StudentAdminUpdate, StudentAccountStatusUpdate, SubjectCreate, SubjectUpdate, SemesterCreate, SemesterUpdate,
+    ClassroomCreate, ClassroomUpdate, ClassSectionCreate, ClassSectionUpdate, EnrollmentCreate, EnrollmentStatusUpdate,
+    ScheduleCreate, ScheduleUpdate, ScheduleChangeLogCreate
 )
 from backend.app.schemas.attendance import (
-    FaceRegisterRequest, FaceProfileResponse,
-    AttendanceSessionCreate, AttendanceSessionResponse,
-    FaceCheckInRequest, FaceCheckInResult,
-    AttendanceRecordResponse, AttendanceAdjustmentCreate,
-    RecognitionAttemptResponse
+    FaceRegisterRequest, VerifyPoseRequest, AttendanceSessionCreate,
+    FaceCheckInRequest, AttendanceAdjustmentCreate
 )
 from backend.app.schemas.dashboard import (
     AdminDashboardStats, LecturerDashboardStats, StudentDashboardStats
@@ -29,21 +20,13 @@ from backend.app.schemas.dashboard import (
 __all__ = [
     "LoginRequest", "TokenResponse", "RegisterStudentRequest", "VerifyOTPRequest",
     "ResendOTPRequest", "ForgotPasswordRequest", "ResetPasswordRequest", "ChangePasswordRequest", "UserProfileResponse",
-    "DepartmentCreate", "DepartmentResponse",
-    "AdministrativeClassCreate", "AdministrativeClassResponse",
-    "StudentCreate", "StudentResponse",
-    "LecturerCreate", "LecturerResponse",
-    "SubjectCreate", "SubjectResponse",
-    "SemesterCreate", "SemesterResponse",
-    "ClassroomCreate", "ClassroomResponse",
-    "ClassSectionCreate", "ClassSectionResponse",
-    "EnrollmentCreate", "EnrollmentResponse",
-    "ScheduleCreate", "ScheduleResponse",
-    "ScheduleChangeLogCreate", "ScheduleChangeLogResponse",
-    "FaceRegisterRequest", "FaceProfileResponse",
-    "AttendanceSessionCreate", "AttendanceSessionResponse",
-    "FaceCheckInRequest", "FaceCheckInResult",
-    "AttendanceRecordResponse", "AttendanceAdjustmentCreate",
-    "RecognitionAttemptResponse",
+    "DepartmentCreate", "DepartmentUpdate", "AdministrativeClassCreate", "AdministrativeClassUpdate",
+    "StudentCreate", "LecturerCreate", "LecturerUpdate", "LecturerAccountStatusUpdate",
+    "StudentAdminUpdate", "StudentAccountStatusUpdate", "SubjectCreate", "SubjectUpdate",
+    "SemesterCreate", "SemesterUpdate", "ClassroomCreate", "ClassroomUpdate",
+    "ClassSectionCreate", "ClassSectionUpdate", "EnrollmentCreate", "EnrollmentStatusUpdate",
+    "ScheduleCreate", "ScheduleUpdate", "ScheduleChangeLogCreate",
+    "FaceRegisterRequest", "VerifyPoseRequest",
+    "AttendanceSessionCreate", "FaceCheckInRequest", "AttendanceAdjustmentCreate",
     "AdminDashboardStats", "LecturerDashboardStats", "StudentDashboardStats"
 ]

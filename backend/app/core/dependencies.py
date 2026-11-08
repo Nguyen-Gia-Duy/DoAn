@@ -1,3 +1,5 @@
+import hashlib
+from datetime import datetime, timezone
 from typing import List, Generator
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -7,6 +9,7 @@ from backend.app.core.security import decode_access_token
 from backend.app.models.user import User, AccountStatus
 from backend.app.models.user_role import UserRole
 from backend.app.models.role import Role
+from backend.app.models.user_session import UserSession
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -21,11 +24,22 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credentials_exception
     
     user_id = payload.get("sub")
-    if user_id is None:
+    if user_id is None or not str(user_id).isdigit():
         raise credentials_exception
     
     user = db.query(User).filter(User.id == int(user_id)).first()
     if user is None:
+        raise credentials_exception
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    active_session = db.query(UserSession.id).filter(
+        UserSession.user_id == user.user_id,
+        UserSession.token_hash == token_hash,
+        UserSession.revoked_at.is_(None),
+        UserSession.expires_at > now_utc,
+    ).first()
+    if active_session is None:
         raise credentials_exception
     
     if user.account_status != AccountStatus.ACTIVE:

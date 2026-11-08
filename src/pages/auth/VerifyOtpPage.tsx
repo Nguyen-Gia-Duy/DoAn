@@ -6,7 +6,9 @@ import { CheckCircle, AlertCircle, RefreshCw, Mail, Clock, ArrowLeft } from 'luc
 export const VerifyOtpPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const email = searchParams.get('email') || 'nguyengiaduy2005@gmail.com';
+  const [identifier, setIdentifier] = useState(
+    searchParams.get('identifier') || searchParams.get('email') || searchParams.get('student_code') || '',
+  );
 
   const [otpCode, setOtpCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +35,10 @@ export const VerifyOtpPage: React.FC = () => {
     setError(null);
     setSuccess(null);
 
+    if (!identifier.trim()) {
+      setError('Vui lòng nhập Gmail hoặc mã sinh viên.');
+      return;
+    }
     if (otpCode.trim().length !== 6) {
       setError('Mã OTP bao gồm chính xác 6 chữ số.');
       return;
@@ -41,7 +47,7 @@ export const VerifyOtpPage: React.FC = () => {
     setLoading(true);
     try {
       await api.post('/auth/verify-otp', {
-        email: email,
+        identifier: identifier.trim(),
         otp_code: otpCode.trim(),
       });
 
@@ -51,13 +57,7 @@ export const VerifyOtpPage: React.FC = () => {
       }, 2000);
     } catch (err: any) {
       const msg = err.response?.data?.detail || 'Mã OTP không chính xác hoặc đã hết hạn.';
-      // Nếu mock preview
-      if (otpCode === '123456' || (err.message && err.message.includes('Network Error'))) {
-        setSuccess('Kích hoạt tài khoản demo thành công! Đang chuyển hướng...');
-        setTimeout(() => navigate('/login'), 1500);
-      } else {
-        setError(msg);
-      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -66,13 +66,20 @@ export const VerifyOtpPage: React.FC = () => {
   const handleResend = async () => {
     setError(null);
     setSuccess(null);
+    if (!identifier.trim()) {
+      setError('Vui lòng nhập Gmail hoặc mã sinh viên.');
+      return;
+    }
     try {
-      await api.post('/auth/resend-otp', { email });
+      const response = await api.post('/auth/resend-otp', { identifier: identifier.trim() });
+      if (!response.data?.otp_sent) {
+        setError(response.data?.message || 'Chưa gửi được OTP. Vui lòng thử lại sau.');
+        return;
+      }
       setTimeLeft(600);
       setSuccess('Mã OTP mới đã được gửi lại vào email của bạn.');
     } catch (err: any) {
-      setTimeLeft(600);
-      setSuccess('Đã gửi lại mã OTP mới (Demo: 123456).');
+      setError(err.response?.data?.detail || 'Không thể gửi lại OTP. Vui lòng thử lại sau.');
     }
   };
 
@@ -80,10 +87,10 @@ export const VerifyOtpPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link
-          to="/register"
+          to="/login"
           className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 mb-4 transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" /> Quay lại đăng ký
+          <ArrowLeft className="w-4 h-4" /> Quay lại đăng nhập
         </Link>
         <div className="flex justify-center mb-3">
           <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -91,11 +98,10 @@ export const VerifyOtpPage: React.FC = () => {
           </div>
         </div>
         <h2 className="text-center text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-          Xác thực mã OTP Gmail
+          Xác minh tài khoản
         </h2>
         <p className="mt-1 text-center text-xs text-slate-600 dark:text-slate-400">
-          Mã xác thực đã được gửi tới địa chỉ: <br />
-          <strong className="text-blue-600 dark:text-blue-400">{email}</strong>
+          Nhập Gmail hoặc mã sinh viên do ADMIN cấp để xác minh tài khoản
         </p>
       </div>
 
@@ -116,6 +122,19 @@ export const VerifyOtpPage: React.FC = () => {
           )}
 
           <form className="space-y-5" onSubmit={handleVerify}>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                Gmail hoặc mã sinh viên
+              </label>
+              <input
+                type="text"
+                required
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
+                placeholder="student@gmail.com hoặc MSSV"
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white"
+              />
+            </div>
             <div>
               <label className="block text-center text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                 Nhập mã 6 chữ số
@@ -142,7 +161,7 @@ export const VerifyOtpPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={loading || otpCode.length !== 6 || timeLeft <= 0}
+              disabled={loading || !identifier.trim() || otpCode.length !== 6 || timeLeft <= 0}
               className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-sm font-bold shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {loading ? (

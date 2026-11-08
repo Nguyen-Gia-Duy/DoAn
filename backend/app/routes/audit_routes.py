@@ -1,10 +1,11 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
-from backend.app.core.dependencies import require_roles
+from backend.app.core.dependencies import get_current_user, require_roles
 from backend.app.models.audit_log import AuditLog
 from backend.app.models.recognition_attempt import RecognitionAttempt
+from backend.app.models.class_section import ClassSection
 from backend.app.models.user import User
 from backend.app.models.student import Student
 
@@ -36,15 +37,26 @@ def get_audit_logs(limit: int = 50, db: Session = Depends(get_db)):
     return results
 
 @router.get("/recognition-attempts", summary="Danh sách lịch sử các lần nhận diện AI", dependencies=[Depends(require_roles(["ADMIN", "LECTURER"]))])
-def get_recognition_attempts(limit: int = 50, db: Session = Depends(get_db)):
-    attempts = (
+def get_recognition_attempts(
+    limit: int = 50,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    roles = {ur.role.role_name for ur in current_user.user_roles if ur.role}
+    query = (
         db.query(RecognitionAttempt, Student, User)
         .outerjoin(Student, RecognitionAttempt.student_id == Student.id)
         .outerjoin(User, Student.user_id == User.id)
-        .order_by(RecognitionAttempt.id.desc())
-        .limit(limit)
-        .all()
     )
+
+    if "ADMIN" not in roles:
+        if not current_user.lecturer:
+            raise HTTPException(status_code=403, detail="Không tìm thấy hồ sơ giảng viên.")
+        query = query.join(ClassSection, RecognitionAttempt.class_section_id == ClassSection.id).filter(
+            ClassSection.lecturer_id == current_user.lecturer.id
+        )
+
+    attempts = query.order_by(RecognitionAttempt.id.desc()).limit(limit).all()
     results = []
     for att, st, u in attempts:
         results.append({
@@ -53,10 +65,10 @@ def get_recognition_attempts(limit: int = 50, db: Session = Depends(get_db)):
             "student_id": att.student_id,
             "student_code": st.student_code if st else None,
             "student_name": u.full_name if u else None,
-            "attempt_status": att.attempt_status.value,
-            "similarity_score": att.similarity_score,
-            "failure_reason": att.failure_reason,
-            "ip_address": att.ip_address,
-            "attempt_time": att.attempt_time
+            "outcome": att.outcome.value,
+            "similarity_score": float(att.similarity_score) if att.similarity_score is not None else None,
+            "model_name": att.model_name,
+            "model_version": att.model_version,
+            "attempted_at": att.attempted_at
         })
     return results

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Camera,
   Play,
@@ -10,93 +10,166 @@ import {
   Edit3,
   ShieldCheck,
   AlertCircle,
-  Sparkles,
 } from 'lucide-react';
-import {
-  INITIAL_ATTENDANCE_SESSIONS,
-  INITIAL_ATTENDANCE_RECORDS,
-  INITIAL_CLASS_SECTIONS,
-} from '../../services/mockData';
-import { AttendanceSession, AttendanceRecord } from '../../types';
+import api from '../../services/api';
+import { AttendanceSession, AttendanceRecord, ClassSection, Schedule } from '../../types';
 
 export const LiveAttendancePage: React.FC = () => {
-  const [activeSession, setActiveSession] = useState<AttendanceSession | null>(
-    INITIAL_ATTENDANCE_SESSIONS[0]
-  );
-  const [records, setRecords] = useState<AttendanceRecord[]>(INITIAL_ATTENDANCE_RECORDS);
-  const [selectedSectionId, setSelectedSectionId] = useState<number>(1);
+  const [activeSession, setActiveSession] = useState<AttendanceSession | null>(null);
+  const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [sections, setSections] = useState<ClassSection[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [selectedSectionId, setSelectedSectionId] = useState<number>(0);
   const [gracePeriod, setGracePeriod] = useState<number>(15);
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState<boolean>(false);
   const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
   const [adjustedStatus, setAdjustedStatus] = useState<string>('EXCUSED');
-  const [adjustReason, setAdjustReason] = useState<string>('Có phép xin nghỉ từ trước');
+  const [adjustmentRound, setAdjustmentRound] = useState<string>('');
+  const [adjustReason, setAdjustReason] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([api.get('/class-sections'), api.get('/attendance-sessions'), api.get('/schedules')])
+      .then(([sectionResponse, sessionResponse, scheduleResponse]) => {
+        if (!isMounted) return;
+        const sectionList: ClassSection[] = sectionResponse.data;
+        setSections(sectionList);
+        setSchedules(scheduleResponse.data);
+        setSelectedSectionId(sectionList[0]?.id || 0);
+        setActiveSession(sessionResponse.data.find((session: AttendanceSession) => session.session_status === 'OPEN') || null);
+      })
+      .catch((requestError) => {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể tải dữ liệu điểm danh.');
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => { isMounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!activeSession) {
+      setRecords([]);
+      return;
+    }
+    let isMounted = true;
+    api.get(`/attendance-sessions/${activeSession.id}/records`)
+      .then((response) => {
+        if (isMounted) setRecords(response.data);
+      })
+      .catch((requestError) => {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể tải danh sách điểm danh.');
+      });
+    return () => { isMounted = false; };
+  }, [activeSession?.id]);
+
+  useEffect(() => {
+    if (!activeSession || activeSession.session_status !== 'OPEN') return;
+    let isMounted = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const [sessionsResponse, recordsResponse] = await Promise.all([
+          api.get('/attendance-sessions'),
+          api.get(`/attendance-sessions/${activeSession.id}/records`),
+        ]);
+        if (!isMounted) return;
+        const updatedSession = sessionsResponse.data.find(
+          (session: AttendanceSession) => session.id === activeSession.id,
+        );
+        if (updatedSession) setActiveSession(updatedSession);
+        setRecords(recordsResponse.data);
+      } catch (requestError: any) {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể đồng bộ trạng thái điểm danh.');
+      }
+    }, 10000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(timer);
+    };
+  }, [activeSession?.id, activeSession?.session_status]);
 
   // Mở phiên mới
-  const handleOpenSession = () => {
-    const sec = INITIAL_CLASS_SECTIONS.find((s) => s.id === selectedSectionId);
-    if (!sec) return;
-
-    const newCode = `SES-${sec.section_code}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-OPEN`;
-    const newSession: AttendanceSession = {
-      id: Date.now(),
-      class_section_id: sec.id,
-      section_code: sec.section_code,
-      subject_name: sec.subject_name || 'INT1340',
-      lecturer_name: 'TS. Nguyễn Văn An',
-      session_code: newCode,
-      session_date: new Date().toISOString().split('T')[0],
-      start_time: new Date().toISOString(),
-      session_status: 'OPEN',
-      grace_period_minutes: gracePeriod,
-      total_enrolled: 3,
-      present_count: 0,
-      late_count: 0,
-      absent_count: 3,
-      created_at: new Date().toISOString(),
-    };
-    setActiveSession(newSession);
-
-    // Reset records to ABSENT
-    setRecords([
-      { id: 101, attendance_session_id: newSession.id, student_id: 1, student_code: 'B20DCCN001', student_name: 'Nguyễn Gia Duy', attendance_status: 'ABSENT', verification_method: 'AI_FACE', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-      { id: 102, attendance_session_id: newSession.id, student_id: 2, student_code: 'B20DCCN002', student_name: 'Lê Hoàng Nam', attendance_status: 'ABSENT', verification_method: 'AI_FACE', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-      { id: 103, attendance_session_id: newSession.id, student_id: 3, student_code: 'B20DCCN003', student_name: 'Phạm Thị Mai', attendance_status: 'ABSENT', verification_method: 'AI_FACE', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-    ]);
+  const handleOpenSession = async () => {
+    if (!selectedSectionId) return;
+    setError(null);
+    setActionLoading(true);
+    try {
+      const now = new Date();
+      const sessionDate = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+      ].join('-');
+      const weekday = ((now.getDay() + 6) % 7) + 1;
+      const schedule = schedules.find((item) =>
+        item.class_section_id === selectedSectionId &&
+        item.weekday === weekday &&
+        item.schedule_status === 'ACTIVE' &&
+        item.effective_from <= sessionDate &&
+        (!item.effective_until || item.effective_until >= sessionDate)
+      );
+      if (!schedule) throw new Error('Lớp học phần không có lịch ACTIVE áp dụng cho hôm nay.');
+      const created = await api.post('/attendance-sessions/open', {
+        class_section_id: selectedSectionId,
+        schedule_id: schedule.id,
+        session_date: sessionDate,
+        late_after_minutes: gracePeriod,
+      });
+      const response = await api.get('/attendance-sessions');
+      setActiveSession(response.data.find((session: AttendanceSession) => session.id === created.data.id) || null);
+    } catch (requestError: any) {
+      setError(requestError.response?.data?.detail || requestError.message || 'Không thể mở phiên điểm danh.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // Đóng phiên
-  const handleCloseSession = () => {
+  const handleCloseSession = async () => {
     if (!activeSession) return;
-    setActiveSession({
-      ...activeSession,
-      session_status: 'CLOSED',
-      end_time: new Date().toISOString(),
-    });
+    setError(null);
+    setActionLoading(true);
+    try {
+      const response = await api.post(`/attendance-sessions/${activeSession.id}/close`);
+      setActiveSession({ ...activeSession, ...response.data });
+    } catch (requestError: any) {
+      setError(requestError.response?.data?.detail || 'Không thể đóng phiên điểm danh.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // Điều chỉnh thủ công
-  const handleSaveAdjustment = (e: React.FormEvent) => {
+  const handleSaveAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRecord) return;
-
-    setRecords((prev) =>
-      prev.map((r) =>
-        r.id === selectedRecord.id
-          ? {
-              ...r,
-              attendance_status: adjustedStatus as any,
-              verification_method: 'ADJUSTMENT',
-              updated_at: new Date().toISOString(),
-            }
-          : r
-      )
-    );
-    setIsAdjustModalOpen(false);
+    setError(null);
+    setActionLoading(true);
+    try {
+      await api.post('/attendance-adjustments', {
+        attendance_record_id: selectedRecord.id,
+        new_status: adjustedStatus,
+        reason: adjustReason.trim(),
+        ...(adjustmentRound ? { round_type: adjustmentRound } : {}),
+      });
+      const response = await api.get(`/attendance-sessions/${selectedRecord.attendance_session_id}/records`);
+      setRecords(response.data);
+      setIsAdjustModalOpen(false);
+    } catch (requestError: any) {
+      setError(requestError.response?.data?.detail || 'Không thể cập nhật trạng thái điểm danh.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const presentCount = records.filter((r) => r.attendance_status === 'PRESENT').length;
   const lateCount = records.filter((r) => r.attendance_status === 'LATE').length;
   const absentCount = records.filter((r) => r.attendance_status === 'ABSENT').length;
+
+  if (loading) return <div className="p-8 text-sm text-slate-500">Đang tải dữ liệu điểm danh...</div>;
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
@@ -107,13 +180,14 @@ export const LiveAttendancePage: React.FC = () => {
             GIÁM SÁT ĐIỂM DANH TRỰC TIẾP (LIVE MONITOR)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Mở phiên điểm danh thời gian thực, quản lý mã phiên và giám sát nhận diện AI từng sinh viên
+            Mở phiên theo lịch học và giám sát kết quả điểm danh của sinh viên
           </p>
         </div>
 
         {activeSession && activeSession.session_status === 'OPEN' ? (
-          <button
+            <button
             onClick={handleCloseSession}
+              disabled={actionLoading}
             className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg shadow-red-500/20 transition-all"
           >
             <Square className="w-4 h-4 fill-current" /> Đóng phiên điểm danh
@@ -125,7 +199,7 @@ export const LiveAttendancePage: React.FC = () => {
               onChange={(e) => setSelectedSectionId(Number(e.target.value))}
               className="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium"
             >
-              {INITIAL_CLASS_SECTIONS.map((sec) => (
+              {sections.map((sec) => (
                 <option key={sec.id} value={sec.id}>
                   {sec.section_code} - {sec.subject_name}
                 </option>
@@ -133,6 +207,7 @@ export const LiveAttendancePage: React.FC = () => {
             </select>
             <button
               onClick={handleOpenSession}
+              disabled={actionLoading || sections.length === 0}
               className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition-all"
             >
               <Play className="w-4 h-4 fill-current" /> Khởi tạo & Mở phiên
@@ -140,6 +215,8 @@ export const LiveAttendancePage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{error}</p>}
 
       {/* Active Session Info Box */}
       {activeSession ? (
@@ -174,7 +251,26 @@ export const LiveAttendancePage: React.FC = () => {
               <span className="font-mono text-xl font-black text-amber-400 tracking-wider">
                 {activeSession.session_code}
               </span>
+              <span className="block mt-1 text-[10px] text-slate-400">
+                Điểm danh lượt vào/ra theo cửa sổ giờ của máy chủ
+              </span>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {(['CHECK_IN', 'CHECK_OUT'] as const).map((roundType) => {
+              const window = activeSession.round_windows?.[roundType];
+              return (
+                <div key={roundType} className="rounded-xl border border-slate-700 bg-slate-800/50 px-4 py-3">
+                  <strong>{roundType === 'CHECK_IN' ? 'Lượt vào' : 'Lượt ra'}</strong>
+                  <div className="mt-1 text-slate-300">
+                    {window
+                      ? `${new Date(window.opens_at).toLocaleTimeString('vi-VN')} – ${new Date(window.closes_at).toLocaleTimeString('vi-VN')}`
+                      : 'Theo lịch học'}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {/* Metrics Row */}
@@ -219,6 +315,8 @@ export const LiveAttendancePage: React.FC = () => {
                 <th className="py-3 px-4">MSSV</th>
                 <th className="py-3 px-4">Họ và tên</th>
                 <th className="py-3 px-4">Trạng thái điểm danh</th>
+                <th className="py-3 px-4">Lượt vào</th>
+                <th className="py-3 px-4">Lượt ra</th>
                 <th className="py-3 px-4">Thời gian nhận diện</th>
                 <th className="py-3 px-4">Độ tương đồng AI</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
@@ -254,14 +352,29 @@ export const LiveAttendancePage: React.FC = () => {
                         CÓ PHÉP
                       </span>
                     )}
+                    {r.attendance_status === 'NEEDS_REVIEW' && (
+                      <span className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        CHƯA CHỐT ĐỦ HAI LƯỢT
+                      </span>
+                    )}
                   </td>
+                  {(['CHECK_IN', 'CHECK_OUT'] as const).map((roundType) => {
+                    const round = r.rounds?.find((item) => item.round_type === roundType);
+                    return (
+                      <td key={roundType} className="py-3.5 px-4 text-slate-500">
+                        {round
+                          ? `${round.attendance_status}${round.marked_at ? ` · ${new Date(round.marked_at).toLocaleTimeString('vi-VN')}` : ''}`
+                          : 'Chưa điểm danh'}
+                      </td>
+                    );
+                  })}
                   <td className="py-3.5 px-4 text-slate-500">
-                    {r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString('vi-VN') : '—'}
+                    {r.marked_at ? new Date(r.marked_at).toLocaleTimeString('vi-VN') : '—'}
                   </td>
                   <td className="py-3.5 px-4">
-                    {r.confidence_score ? (
+                    {r.similarity_score !== null && r.similarity_score !== undefined ? (
                       <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                        {(r.confidence_score * 100).toFixed(1)}%
+                        {(r.similarity_score * 100).toFixed(1)}%
                       </span>
                     ) : (
                       <span className="text-slate-400">—</span>
@@ -272,6 +385,7 @@ export const LiveAttendancePage: React.FC = () => {
                       onClick={() => {
                         setSelectedRecord(r);
                         setAdjustedStatus(r.attendance_status);
+                        setAdjustmentRound('');
                         setIsAdjustModalOpen(true);
                       }}
                       className="p-1.5 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -299,6 +413,18 @@ export const LiveAttendancePage: React.FC = () => {
             </p>
 
             <form onSubmit={handleSaveAdjustment} className="space-y-4 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-slate-300">Phạm vi điều chỉnh</label>
+                <select
+                  value={adjustmentRound}
+                  onChange={(e) => setAdjustmentRound(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"
+                >
+                  <option value="">Tổng hợp cả buổi</option>
+                  <option value="CHECK_IN">Riêng lượt vào</option>
+                  <option value="CHECK_OUT">Riêng lượt ra</option>
+                </select>
+              </div>
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300">Trạng thái mới</label>
                 <select
@@ -336,6 +462,7 @@ export const LiveAttendancePage: React.FC = () => {
                 </button>
                 <button
                   type="submit"
+                  disabled={actionLoading || !adjustReason.trim()}
                   className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                 >
                   Lưu thay đổi

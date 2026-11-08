@@ -1,26 +1,54 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import DataTable, { Column } from '../../components/DataTable';
 import { AttendanceRecord } from '../../types';
-import { INITIAL_ATTENDANCE_RECORDS } from '../../services/mockData';
-import { Clock, CheckCircle2, XCircle } from 'lucide-react';
+import api from '../../services/api';
+import { AlertCircle, Clock, CheckCircle2, XCircle } from 'lucide-react';
+
+interface StudentAttendanceRecord extends AttendanceRecord {
+  section_code: string;
+  subject_name: string;
+  session_date: string;
+}
 
 export const StudentHistoryPage: React.FC = () => {
-  const records = INITIAL_ATTENDANCE_RECORDS;
+  const [records, setRecords] = useState<StudentAttendanceRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const columns: Column<AttendanceRecord>[] = [
+  useEffect(() => {
+    let isMounted = true;
+    api.get('/attendance-records/me')
+      .then((response) => {
+        if (isMounted) setRecords(response.data);
+      })
+      .catch((requestError) => {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể tải lịch sử điểm danh.');
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => { isMounted = false; };
+  }, []);
+
+  const columns: Column<StudentAttendanceRecord>[] = [
+    {
+      header: 'Mã phiên',
+      accessorKey: 'session_code',
+      cell: (i) => <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">{i.session_code || '—'}</span>,
+    },
     {
       header: 'Thời gian điểm danh',
-      accessorKey: 'check_in_time',
+      accessorKey: 'marked_at',
       cell: (i) => (
         <span className="text-xs text-slate-500">
-          {i.check_in_time ? new Date(i.check_in_time).toLocaleTimeString('vi-VN') : '—'}{' '}
-          {i.check_in_time ? new Date(i.check_in_time).toLocaleDateString('vi-VN') : '—'}
+          {i.marked_at ? new Date(i.marked_at).toLocaleTimeString('vi-VN') : '—'}{' '}
+          {i.session_date ? new Date(i.session_date).toLocaleDateString('vi-VN') : '—'}
         </span>
       ),
     },
     {
       header: 'Môn học / Học phần',
-      cell: () => <span className="font-semibold text-slate-900 dark:text-white">Trí tuệ Nhân tạo & Thị giác Máy tính (INT1340-01)</span>,
+      cell: (i) => <span className="font-semibold text-slate-900 dark:text-white">{i.subject_name} ({i.section_code})</span>,
     },
     {
       header: 'Kết quả điểm danh',
@@ -41,21 +69,37 @@ export const StudentHistoryPage: React.FC = () => {
         ),
     },
     {
+      header: 'Lượt vào / ra',
+      cell: (i) => (
+        <div className="space-y-1 text-xs">
+          {(['CHECK_IN', 'CHECK_OUT'] as const).map((roundType) => {
+            const round = i.rounds?.find((item) => item.round_type === roundType);
+            return (
+              <div key={roundType}>
+                <span className="text-slate-400">{roundType === 'CHECK_IN' ? 'Vào: ' : 'Ra: '}</span>
+                <span className="font-medium">{round?.attendance_status || 'Chưa có dữ liệu lượt'}</span>
+              </div>
+            );
+          })}
+        </div>
+      ),
+    },
+    {
       header: 'Phương thức',
-      accessorKey: 'verification_method',
+      accessorKey: 'attendance_source',
       cell: (i) => (
         <span className="text-xs font-mono text-slate-500">
-          {i.verification_method === 'AI_FACE' ? 'Nhận diện khuôn mặt AI' : i.verification_method}
+          {i.attendance_source === 'FACE' ? 'Nhận diện khuôn mặt AI' : i.attendance_source}
         </span>
       ),
     },
     {
       header: 'Độ khớp khuôn mặt',
-      accessorKey: 'confidence_score',
+      accessorKey: 'similarity_score',
       cell: (i) =>
-        i.confidence_score ? (
+        i.similarity_score !== null && i.similarity_score !== undefined ? (
           <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {(i.confidence_score * 100).toFixed(1)}%
+            {(i.similarity_score * 100).toFixed(1)}%
           </span>
         ) : (
           <span className="text-slate-400">—</span>
@@ -75,7 +119,8 @@ export const StudentHistoryPage: React.FC = () => {
         </p>
       </div>
 
-      <DataTable columns={columns} data={records} searchPlaceholder="Tìm kiếm buổi học..." />
+      {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{error}</p>}
+      {loading ? <p className="text-sm text-slate-500">Đang tải lịch sử điểm danh...</p> : <DataTable columns={columns} data={records} searchPlaceholder="Tìm kiếm buổi học..." />}
     </div>
   );
 };

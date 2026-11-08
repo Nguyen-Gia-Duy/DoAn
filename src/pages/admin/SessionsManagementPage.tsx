@@ -1,17 +1,55 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import DataTable, { Column } from '../../components/DataTable';
 import { AttendanceSession, AttendanceRecord } from '../../types';
-import { INITIAL_ATTENDANCE_SESSIONS, INITIAL_ATTENDANCE_RECORDS } from '../../services/mockData';
-import { CheckCircle2, Clock, Eye, AlertCircle } from 'lucide-react';
+import api from '../../services/api';
+import { Eye, AlertCircle } from 'lucide-react';
 
 export const SessionsManagementPage: React.FC = () => {
-  const [sessions] = useState<AttendanceSession[]>(INITIAL_ATTENDANCE_SESSIONS);
+  const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [selectedSession, setSelectedSession] = useState<AttendanceSession | null>(null);
-  const [sessionRecords, setSessionRecords] = useState<AttendanceRecord[]>(INITIAL_ATTENDANCE_RECORDS);
+  const [sessionRecords, setSessionRecords] = useState<AttendanceRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [recordsLoading, setRecordsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recordsError, setRecordsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.get('/attendance-sessions')
+      .then((response) => {
+        if (isMounted) setSessions(response.data);
+      })
+      .catch((requestError) => {
+        if (isMounted) setError(requestError.response?.data?.detail || 'Không thể tải danh sách phiên điểm danh.');
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => { isMounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedSession) return;
+    let isMounted = true;
+    setSessionRecords([]);
+    setRecordsError(null);
+    setRecordsLoading(true);
+    api.get(`/attendance-sessions/${selectedSession.id}/records`)
+      .then((response) => {
+        if (isMounted) setSessionRecords(response.data);
+      })
+      .catch((requestError) => {
+        if (isMounted) setRecordsError(requestError.response?.data?.detail || 'Không thể tải kết quả phiên điểm danh.');
+      })
+      .finally(() => {
+        if (isMounted) setRecordsLoading(false);
+      });
+    return () => { isMounted = false; };
+  }, [selectedSession]);
 
   const columns: Column<AttendanceSession>[] = [
     {
-      header: 'Mã phiên (Session Code)',
+      header: 'Mã phiên',
       accessorKey: 'session_code',
       cell: (i) => <span className="font-mono font-bold text-blue-600">{i.session_code}</span>,
     },
@@ -57,7 +95,8 @@ export const SessionsManagementPage: React.FC = () => {
         </p>
       </div>
 
-      <DataTable
+      {error && <p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{error}</p>}
+      {loading ? <p className="text-sm text-slate-500">Đang tải phiên điểm danh...</p> : <DataTable
         columns={columns}
         data={sessions}
         searchPlaceholder="Tìm kiếm mã phiên, môn học, lớp..."
@@ -66,7 +105,7 @@ export const SessionsManagementPage: React.FC = () => {
           item.section_code.toLowerCase().includes(q.toLowerCase()) ||
           item.subject_name.toLowerCase().includes(q.toLowerCase())
         }
-      />
+      />}
 
       {/* Modal chi tiết kết quả sinh viên */}
       {selectedSession && (
@@ -90,7 +129,8 @@ export const SessionsManagementPage: React.FC = () => {
             </div>
 
             <div className="mt-4 max-h-96 overflow-y-auto">
-              <table className="w-full text-left text-xs">
+              {recordsError && <p role="alert" className="mb-3 text-sm text-red-700">{recordsError}</p>}
+              {recordsLoading ? <p className="text-sm text-slate-500">Đang tải kết quả...</p> : <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 dark:border-slate-800 text-slate-400 font-semibold uppercase">
                     <th className="py-2.5 px-3">MSSV</th>
@@ -119,15 +159,15 @@ export const SessionsManagementPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-500">
-                        {r.check_in_time ? new Date(r.check_in_time).toLocaleTimeString('vi-VN') : '—'}
+                        {r.marked_at ? new Date(r.marked_at).toLocaleTimeString('vi-VN') : '—'}
                       </td>
                       <td className="py-3 px-3 font-mono">
-                        {r.confidence_score ? `${(r.confidence_score * 100).toFixed(1)}%` : '—'}
+                        {r.similarity_score !== null && r.similarity_score !== undefined ? `${(r.similarity_score * 100).toFixed(1)}%` : '—'}
                       </td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table>}
             </div>
           </div>
         </div>

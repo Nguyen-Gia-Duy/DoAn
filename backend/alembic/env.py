@@ -44,6 +44,14 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        import sqlalchemy as sa
+        connection.execute(sa.text(
+            "CREATE TABLE IF NOT EXISTS `alembic_version` ("
+            "`version_num` VARCHAR(64) NOT NULL, PRIMARY KEY (`version_num`)"
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        ))
+        connection.commit()
+
         context.configure(
             connection=connection, target_metadata=target_metadata
         )

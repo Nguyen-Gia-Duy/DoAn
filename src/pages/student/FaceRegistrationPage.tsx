@@ -17,14 +17,21 @@ import {
 } from 'lucide-react';
 
 type PoseStep = 'FRONTAL' | 'LEFT' | 'RIGHT' | 'COMPLETED';
+type ChallengePose = Exclude<PoseStep, 'COMPLETED'>;
 
 export const FaceRegistrationPage: React.FC = () => {
   const { user } = useAuth();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [padReady, setPadReady] = useState(false);
+  const [padStatusChecked, setPadStatusChecked] = useState(false);
+  const [padReadinessMessage, setPadReadinessMessage] = useState('');
+  const [padEvaluationStatus, setPadEvaluationStatus] = useState('not_evaluated');
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [challengeActions, setChallengeActions] = useState<ChallengePose[]>([]);
+  const [challengeIndex, setChallengeIndex] = useState(0);
   const [currentStep, setCurrentStep] = useState<PoseStep>('FRONTAL');
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState<boolean>(true);
 
@@ -37,34 +44,95 @@ export const FaceRegistrationPage: React.FC = () => {
   const [liveFeedback, setLiveFeedback] = useState<string>('Vui lòng nhìn thẳng vào khung elip');
   const [stabilityCounter, setStabilityCounter] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [consentGiven, setConsentGiven] = useState<boolean>(true);
+  const [consentGiven, setConsentGiven] = useState<boolean>(false);
   const [registeredProfile, setRegisteredProfile] = useState<any>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const analysisInProgress = useRef(false);
+
+  useEffect(() => {
+    let isActive = true;
+    api.get('/health')
+      .then(({ data }) => {
+        if (!isActive) return;
+        const modelReady = data.pad_model?.available === true;
+        const challengeReady = data.face_challenge === 'ready';
+        const ready = modelReady && challengeReady;
+        setPadReady(ready);
+        if (!modelReady) {
+          setPadReadinessMessage(
+            `Model PAD chưa sẵn sàng: ${data.pad_model?.reason || 'không có trạng thái khả dụng từ máy chủ.'}`
+          );
+        } else if (!challengeReady) {
+          setPadReadinessMessage(
+            `Model PAD đã nạp; schema challenge chưa sẵn sàng: ${(data.face_challenge_schema_missing || []).join(', ') || 'máy chủ chưa xác nhận bảng challenge'}.`
+          );
+        } else {
+          setPadReadinessMessage('');
+        }
+        setPadEvaluationStatus(data.pad_model?.evaluation_status || 'not_evaluated');
+        if (ready) {
+          api.post('/face-profiles/challenge', {})
+            .then(({ data: challenge }) => {
+              if (!isActive) return;
+              setChallengeId(challenge.challenge_id);
+              setChallengeActions(challenge.actions);
+              setChallengeIndex(0);
+              setCurrentStep(challenge.actions[0]);
+            })
+            .catch((error: any) => {
+              if (!isActive) return;
+              setPadReady(false);
+              setRegistrationError(
+                error.response?.data?.detail || 'Không thể khởi tạo challenge PAD.'
+              );
+            });
+        }
+      })
+      .catch(() => {
+        if (isActive) {
+          setPadReady(false);
+          setPadReadinessMessage('Không thể kiểm tra trạng thái PAD và challenge từ máy chủ.');
+        }
+      })
+      .finally(() => {
+        if (isActive) setPadStatusChecked(true);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   // Khởi động Camera
   useEffect(() => {
+    if (!padReady) return;
+    let isActive = true;
+    let mediaStream: MediaStream | null = null;
     const startCamera = async () => {
       try {
         setCameraError(null);
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
+        mediaStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
           audio: false,
         });
-        setStream(mediaStream);
+        if (!isActive) {
+          mediaStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream;
         }
       } catch (err) {
-        setCameraError('Không thể mở camera thiết bị. Vui lòng cấp quyền truy cập webcam.');
+        if (isActive) setCameraError('Không thể mở camera thiết bị. Vui lòng cấp quyền truy cập webcam.');
       }
     };
     startCamera();
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-      }
+      isActive = false;
+      mediaStream?.getTracks().forEach((track) => track.stop());
     };
-  }, []);
+  }, [padReady]);
 
   // Lấy frame hiện tại từ video
   const grabCurrentFrame = (): string | null => {
@@ -82,90 +150,94 @@ export const FaceRegistrationPage: React.FC = () => {
     return canvas.toDataURL('image/jpeg', 0.9);
   };
 
-  // Vòng lặp tự động chụp (Auto-capture loop)
+  const analyzeAndCapturePose = async (step: PoseStep, frameBase64: string) => {
+    if (analysisInProgress.current) return;
+    analysisInProgress.current = true;
+    try {
+      const response = await api.post('/face-profiles/verify-pose', { image_base64: frameBase64 });
+      const pose = response.data;
+      setLiveFeedback(pose.feedback || 'Đang phân tích khuôn mặt...');
+      const validPose = pose.face_detected && pose.is_clear && pose.is_bright && pose.pose_type === step;
+      setStabilityCounter(validPose ? 4 : 0);
+      if (validPose) triggerPoseCapture(step, frameBase64);
+    } catch (requestError: any) {
+      setRegistrationError(requestError.response?.data?.detail || 'Không thể phân tích tư thế khuôn mặt từ máy chủ.');
+    } finally {
+      analysisInProgress.current = false;
+    }
+  };
+
+  // Auto-capture is driven by the backend's face pose and image-quality analysis.
   useEffect(() => {
-    if (!autoCaptureEnabled || currentStep === 'COMPLETED') return;
+    if (!padReady || !autoCaptureEnabled || currentStep === 'COMPLETED') return;
 
     const interval = setInterval(() => {
       if (!videoRef.current || videoRef.current.readyState !== 4) return;
-
-      // Giả lập phân tích độ ổn định và góc khuôn mặt theo từng bước
-      setStabilityCounter((prev) => {
-        if (prev >= 4) {
-          // Kích hoạt tự động chụp góc tương ứng
-          const frame = grabCurrentFrame();
-          if (frame) {
-            triggerPoseCapture(currentStep, frame);
-          }
-          return 0;
-        }
-        return prev + 1;
-      });
-    }, 600);
+      const frame = grabCurrentFrame();
+      if (frame) void analyzeAndCapturePose(currentStep, frame);
+    }, 1500);
 
     return () => clearInterval(interval);
-  }, [currentStep, autoCaptureEnabled]);
+  }, [currentStep, autoCaptureEnabled, padReady]);
 
   const triggerPoseCapture = (step: PoseStep, frameBase64: string) => {
     if (step === 'FRONTAL') {
       setFrontalImage(frameBase64);
-      setLiveFeedback('Đã chụp góc trực diện! Tiếp theo: Quay mặt sang trái');
-      setCurrentStep('LEFT');
+      setLiveFeedback('Đã ghi nhận góc trực diện theo challenge.');
       setStabilityCounter(0);
     } else if (step === 'LEFT') {
       setLeftImage(frameBase64);
-      setLiveFeedback('Đã chụp góc trái! Tiếp theo: Quay mặt sang phải');
-      setCurrentStep('RIGHT');
+      setLiveFeedback('Đã ghi nhận góc trái theo challenge.');
       setStabilityCounter(0);
     } else if (step === 'RIGHT') {
       setRightImage(frameBase64);
-      setLiveFeedback('Đã hoàn tất 3 góc chụp! Sẵn sàng mã hóa AES-256');
-      setCurrentStep('COMPLETED');
       setStabilityCounter(0);
+    }
+    const nextIndex = challengeIndex + 1;
+    setChallengeIndex(nextIndex);
+    if (nextIndex >= challengeActions.length) {
+      setCurrentStep('COMPLETED');
+      setLiveFeedback('Đã hoàn tất challenge ba tư thế. Sẵn sàng gửi máy chủ xác minh.');
+    } else {
+      setCurrentStep(challengeActions[nextIndex]);
     }
   };
 
   const handleManualCapture = () => {
     const frame = grabCurrentFrame();
     if (frame) {
-      triggerPoseCapture(currentStep, frame);
+      void analyzeAndCapturePose(currentStep, frame);
     }
   };
 
   // Gửi toàn bộ 3 góc lên backend để trích xuất & mã hóa lưu database
   const handleSubmitRegistration = async () => {
-    if (!frontalImage) {
-      alert('Vui lòng hoàn thành ít nhất ảnh trực diện.');
+    if (!frontalImage || !leftImage || !rightImage || !challengeId || challengeIndex !== 3) {
+      setRegistrationError('Hoàn tất challenge PAD ba tư thế trước khi gửi đăng ký.');
+      return;
+    }
+    if (!padReady) {
+      setRegistrationError('Chưa thể đăng ký vì hệ thống chưa sẵn sàng kiểm tra chống giả mạo.');
       return;
     }
     if (!consentGiven) {
-      alert('Bạn phải đồng ý với chính sách xử lý dữ liệu sinh trắc học.');
+      setRegistrationError('Bạn cần đồng ý với mục đích và cách xử lý dữ liệu sinh trắc học.');
       return;
     }
 
     setIsProcessing(true);
+    setRegistrationError(null);
     try {
+      const imagesByPose = { FRONTAL: frontalImage, LEFT: leftImage, RIGHT: rightImage };
       const res = await api.post('/face-profiles/register', {
-        image_base64: frontalImage,
-        image_left_base64: leftImage,
-        image_right_base64: rightImage,
+        challenge_id: challengeId,
+        challenge_frames: challengeActions.map((action) => imagesByPose[action]),
         consent_biometric: true,
       });
 
       setRegisteredProfile(res.data);
     } catch (err: any) {
-      // Fallback preview
-      setTimeout(() => {
-        setRegisteredProfile({
-          success: true,
-          message: 'Đăng ký hồ sơ sinh trắc học đa góc (Trực diện, Trái, Phải) thành công!',
-          quality_score: 0.95,
-          model_name: 'insightface/buffalo_l (ArcFace 512D)',
-          poses_count: 3,
-        });
-        setIsProcessing(false);
-      }, 1200);
-      return;
+      setRegistrationError(err.response?.data?.detail || 'Không thể lưu hồ sơ khuôn mặt. Vui lòng thử lại.');
     } finally {
       setIsProcessing(false);
     }
@@ -177,18 +249,31 @@ export const FaceRegistrationPage: React.FC = () => {
     setRightImage(null);
     setCurrentStep('FRONTAL');
     setRegisteredProfile(null);
+    setRegistrationError(null);
     setStabilityCounter(0);
+    setChallengeId(null);
+    setChallengeActions([]);
+    setChallengeIndex(0);
+    api.post('/face-profiles/challenge', {})
+      .then(({ data: challenge }) => {
+        setChallengeId(challenge.challenge_id);
+        setChallengeActions(challenge.actions);
+        setCurrentStep(challenge.actions[0]);
+      })
+      .catch((error: any) => {
+        setPadReady(false);
+        setRegistrationError(error.response?.data?.detail || 'Không thể tạo challenge PAD mới.');
+      });
   };
 
   const handleRevoke = async () => {
     if (!confirm('Bạn có chắc chắn muốn thu hồi sự đồng ý và hủy kích hoạt mẫu sinh trắc học khuôn mặt?')) return;
     try {
       await api.delete('/face-profiles/revoke');
-      alert('Đã thu hồi hồ sơ khuôn mặt thành công.');
+      setLiveFeedback('Đã thu hồi hồ sơ khuôn mặt; lịch sử điểm danh của bạn vẫn được giữ.');
       handleReset();
-    } catch (err) {
-      alert('Đã hủy kích hoạt hồ sơ sinh trắc học.');
-      handleReset();
+    } catch (err: any) {
+      setRegistrationError(err.response?.data?.detail || 'Không thể thu hồi hồ sơ khuôn mặt.');
     }
   };
 
@@ -202,8 +287,7 @@ export const FaceRegistrationPage: React.FC = () => {
             ĐĂNG KÝ KHUÔN MẶT ĐA GÓC TỰ ĐỘNG
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Hệ thống tự động phát hiện và chụp 3 góc độ: <strong>Trực diện</strong>, <strong>Quay trái</strong>,{' '}
-            <strong>Quay phải</strong> để tối ưu độ chính xác nhận diện AI
+            Hệ thống yêu cầu ba tư thế theo thứ tự ngẫu nhiên do máy chủ cấp. Mẫu khuôn mặt chỉ được lưu sau khi máy chủ xác minh đủ các bước bảo mật.
           </p>
         </div>
 
@@ -220,88 +304,57 @@ export const FaceRegistrationPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3 Step Multi-Pose Progress Stepper */}
+      {padStatusChecked && !padReady && (
+        <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Đăng ký đang tạm khóa: {padReadinessMessage} Hệ thống không chấp nhận ảnh thay thế.
+        </p>
+      )}
+      {padReady && padEvaluationStatus !== 'evaluated' && (
+        <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Model PAD đã nạp và chạy được, nhưng chưa được đánh giá thực nghiệm trên camera/ảnh của môi trường này.
+        </p>
+      )}
+
+      {registrationError && <p role="alert" className="flex items-center gap-2 text-sm text-red-700"><AlertCircle className="w-4 h-4" />{registrationError}</p>}
+
       <div className="grid grid-cols-3 gap-3">
-        {/* Step 1: Frontal */}
-        <div
-          className={`p-3.5 rounded-2xl border transition-all flex items-center gap-3 ${
-            frontalImage
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : currentStep === 'FRONTAL'
-              ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-blue-800 dark:text-blue-200 ring-2 ring-blue-500/20'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
-          }`}
-        >
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
-              frontalImage
-                ? 'bg-emerald-600 text-white'
-                : currentStep === 'FRONTAL'
-                ? 'bg-blue-600 text-white animate-pulse'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-            }`}
-          >
-            {frontalImage ? <Check className="w-4 h-4" /> : '1'}
-          </div>
-          <div>
-            <div className="text-xs font-bold">1. Trực diện</div>
-            <div className="text-[10px] opacity-80">Nhìn thẳng camera</div>
-          </div>
-        </div>
-
-        {/* Step 2: Left */}
-        <div
-          className={`p-3.5 rounded-2xl border transition-all flex items-center gap-3 ${
-            leftImage
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : currentStep === 'LEFT'
-              ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-blue-800 dark:text-blue-200 ring-2 ring-blue-500/20'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
-          }`}
-        >
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
-              leftImage
-                ? 'bg-emerald-600 text-white'
-                : currentStep === 'LEFT'
-                ? 'bg-blue-600 text-white animate-pulse'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-            }`}
-          >
-            {leftImage ? <Check className="w-4 h-4" /> : '2'}
-          </div>
-          <div>
-            <div className="text-xs font-bold">2. Quay trái</div>
-            <div className="text-[10px] opacity-80">Nghiêng nhẹ mặt sang trái</div>
-          </div>
-        </div>
-
-        {/* Step 3: Right */}
-        <div
-          className={`p-3.5 rounded-2xl border transition-all flex items-center gap-3 ${
-            rightImage
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-              : currentStep === 'RIGHT'
-              ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400 dark:border-blue-700 text-blue-800 dark:text-blue-200 ring-2 ring-blue-500/20'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
-          }`}
-        >
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
-              rightImage
-                ? 'bg-emerald-600 text-white'
-                : currentStep === 'RIGHT'
-                ? 'bg-blue-600 text-white animate-pulse'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-            }`}
-          >
-            {rightImage ? <Check className="w-4 h-4" /> : '3'}
-          </div>
-          <div>
-            <div className="text-xs font-bold">3. Quay phải</div>
-            <div className="text-[10px] opacity-80">Nghiêng nhẹ mặt sang phải</div>
-          </div>
-        </div>
+        {challengeActions.map((action, index) => {
+          const image = {
+            FRONTAL: frontalImage,
+            LEFT: leftImage,
+            RIGHT: rightImage,
+          }[action];
+          const poseLabel = action === 'FRONTAL'
+            ? 'Nhìn thẳng'
+            : action === 'LEFT' ? 'Quay trái' : 'Quay phải';
+          const isCurrent = currentStep === action;
+          return (
+            <div
+              key={action}
+              className={`flex items-center gap-3 rounded-2xl border p-3.5 transition-all ${
+                image
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : isCurrent
+                    ? 'border-blue-400 bg-blue-50 text-blue-800 ring-2 ring-blue-500/20 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200'
+                    : 'border-slate-200 bg-white text-slate-400 dark:border-slate-800 dark:bg-slate-900'
+              }`}
+            >
+              <div className={`flex h-8 w-8 items-center justify-center rounded-xl text-xs font-bold ${
+                image
+                  ? 'bg-emerald-600 text-white'
+                  : isCurrent
+                    ? 'animate-pulse bg-blue-600 text-white'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800'
+              }`}>
+                {image ? <Check className="h-4 w-4" /> : index + 1}
+              </div>
+              <div>
+                <div className="text-xs font-bold">{index + 1}. {poseLabel}</div>
+                <div className="text-[10px] opacity-80">Thứ tự challenge từ máy chủ</div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Main Studio Viewport */}
@@ -357,10 +410,7 @@ export const FaceRegistrationPage: React.FC = () => {
                     : 'HOÀN TẤT 3 GÓC'}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-amber-300 font-mono text-[11px]">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>InsightFace ArcFace 512D</span>
-              </div>
+              <span className="text-amber-300 text-[11px]">Đăng ký hồ sơ khuôn mặt</span>
             </div>
 
             {/* Live Feedback Banner */}
@@ -455,18 +505,18 @@ export const FaceRegistrationPage: React.FC = () => {
             {/* Submit Action */}
             <button
               onClick={handleSubmitRegistration}
-              disabled={!frontalImage || isProcessing}
+              disabled={!frontalImage || !leftImage || !rightImage || !padReady || !consentGiven || isProcessing}
               className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-2xl text-xs font-bold shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {isProcessing ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  Đang mã hóa AES-256 & Lưu trữ...
+                  Đang kiểm tra và lưu hồ sơ...
                 </>
               ) : (
                 <>
                   <Lock className="w-4 h-4" />
-                  Mã hóa & Lưu hồ sơ sinh trắc học
+                  Đăng ký hồ sơ khuôn mặt
                 </>
               )}
             </button>
@@ -481,7 +531,9 @@ export const FaceRegistrationPage: React.FC = () => {
                 onChange={(e) => setConsentGiven(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-600 mt-0.5"
               />
-              <span>Tôi đồng ý xử lý dữ liệu sinh trắc học cho mục đích đào tạo và điểm danh.</span>
+              <span>
+                Tôi đồng ý dùng ảnh để kiểm tra và tạo mẫu khuôn mặt mã hóa phục vụ xác minh điểm danh. Ảnh gốc không được lưu; mẫu sẽ bị vô hiệu hóa khi tôi thu hồi. Lịch sử điểm danh không bị xóa.
+              </span>
             </label>
             <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center text-[11px] text-slate-400">
               <span>Quyền riêng tư GDPR / An toàn thông tin</span>
@@ -506,13 +558,7 @@ export const FaceRegistrationPage: React.FC = () => {
             </div>
             <div>
               <h3 className="text-base font-extrabold">{registeredProfile.message}</h3>
-              <p className="text-xs opacity-90 mt-0.5">
-                Mô hình: <strong>{registeredProfile.model_name}</strong> | Điểm chất lượng:{' '}
-                <strong>{(registeredProfile.quality_score * 100).toFixed(1)}%</strong> | Bảng lưu:{' '}
-                <code className="bg-emerald-100 dark:bg-emerald-900 px-1.5 py-0.5 rounded font-mono">
-                  face_profiles.encrypted_template
-                </code>
-              </p>
+              <p className="text-xs opacity-90 mt-0.5">Bạn có thể thu hồi mẫu khuôn mặt bất cứ lúc nào trong trang này.</p>
             </div>
           </div>
         </div>

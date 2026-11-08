@@ -44,8 +44,8 @@ export const INITIAL_DEPARTMENTS: Department[] = [
 ];
 
 export const INITIAL_ADMIN_CLASSES: AdministrativeClass[] = [
-  { id: 1, class_code: 'CNTT-K20A', class_name: 'Kỹ nghệ phần mềm K20A', department_id: 1, department_name: 'Khoa Công nghệ Thông tin', academic_year: '2020-2024', created_at: '2024-09-01T00:00:00Z' },
-  { id: 2, class_code: 'CNTT-K20B', class_name: 'Trí tuệ nhân tạo K20B', department_id: 1, department_name: 'Khoa Công nghệ Thông tin', academic_year: '2020-2024', created_at: '2024-09-01T00:00:00Z' },
+  { id: 1, class_code: 'CNTT-K20A', class_name: 'Kỹ nghệ phần mềm K20A', department_id: 1, department_name: 'Khoa Công nghệ Thông tin', admission_year: 2020, is_active: true },
+  { id: 2, class_code: 'CNTT-K20B', class_name: 'Trí tuệ nhân tạo K20B', department_id: 1, department_name: 'Khoa Công nghệ Thông tin', admission_year: 2020, is_active: true },
 ];
 
 export const INITIAL_STUDENTS: Student[] = [
@@ -61,8 +61,8 @@ export const INITIAL_STUDENTS: Student[] = [
     department_id: 1,
     department_name: 'Khoa Công nghệ Thông tin',
     date_of_birth: '2002-05-15',
-    gender: 'MALE',
-    academic_status: 'STUDYING',
+    student_status: 'ACTIVE',
+    account_status: 'ACTIVE',
     has_face_profile: true,
     created_at: '2024-09-01T00:00:00Z',
   },
@@ -78,8 +78,8 @@ export const INITIAL_STUDENTS: Student[] = [
     department_id: 1,
     department_name: 'Khoa Công nghệ Thông tin',
     date_of_birth: '2002-08-20',
-    gender: 'MALE',
-    academic_status: 'STUDYING',
+    student_status: 'ACTIVE',
+    account_status: 'ACTIVE',
     has_face_profile: true,
     created_at: '2024-09-01T00:00:00Z',
   },
@@ -95,8 +95,8 @@ export const INITIAL_STUDENTS: Student[] = [
     department_id: 1,
     department_name: 'Khoa Công nghệ Thông tin',
     date_of_birth: '2002-11-10',
-    gender: 'FEMALE',
-    academic_status: 'STUDYING',
+    student_status: 'ACTIVE',
+    account_status: 'ACTIVE',
     has_face_profile: false,
     created_at: '2024-09-01T00:00:00Z',
   },
@@ -112,24 +112,23 @@ export const INITIAL_LECTURERS: Lecturer[] = [
     phone: '0912345678',
     department_id: 1,
     department_name: 'Khoa Công nghệ Thông tin',
-    academic_degree: 'Tiến sĩ',
     status: 'ACTIVE',
     created_at: '2024-09-01T00:00:00Z',
   },
 ];
 
 export const INITIAL_SUBJECTS: Subject[] = [
-  { id: 1, subject_code: 'INT1340', subject_name: 'Trí tuệ Nhân tạo & Thị giác Máy tính', credits: 3, department_id: 1, department_name: 'Khoa Công nghệ Thông tin', description: 'Deep Learning, CNN, Face Detection & Recognition', created_at: '2024-09-01T00:00:00Z' },
-  { id: 2, subject_code: 'INT1420', subject_name: 'Kiến trúc Phần mềm Nâng cao', credits: 3, department_id: 1, department_name: 'Khoa Công nghệ Thông tin', description: 'Microservices & Enterprise Patterns', created_at: '2024-09-01T00:00:00Z' },
+  { id: 1, subject_code: 'INT1340', subject_name: 'Trí tuệ Nhân tạo & Thị giác Máy tính', credits: 3, description: 'Deep Learning, CNN, Face Detection & Recognition', is_active: true },
+  { id: 2, subject_code: 'INT1420', subject_name: 'Kiến trúc Phần mềm Nâng cao', credits: 3, description: 'Microservices & Enterprise Patterns', is_active: true },
 ];
 
 export const INITIAL_SEMESTERS: Semester[] = [
-  { id: 1, semester_code: '2024_1', semester_name: 'Học kỳ 1 (2024 - 2025)', academic_year: '2024-2025', start_date: '2024-09-01', end_date: '2025-01-15', is_active: true, created_at: '2024-09-01T00:00:00Z' },
+  { id: 1, semester_code: '2024_1', semester_name: 'Học kỳ 1 (2024 - 2025)', start_date: '2024-09-01', end_date: '2025-01-15', semester_status: 'COMPLETED' },
 ];
 
 export const INITIAL_CLASSROOMS: Classroom[] = [
-  { id: 1, room_code: 'A1-301', building: 'Nhà A1', capacity: 60, room_type: 'NORMAL', is_active: true, created_at: '2024-09-01T00:00:00Z' },
-  { id: 2, room_code: 'LAB-AI-401', building: 'Nhà C', capacity: 40, room_type: 'LAB', is_active: true, created_at: '2024-09-01T00:00:00Z' },
+  { id: 1, campus_code: 'MAIN', room_code: 'A1-301', building_code: 'A1', capacity: 60, is_active: true },
+  { id: 2, campus_code: 'MAIN', room_code: 'LAB-AI-401', building_code: 'C', capacity: 40, is_active: true },
 ];
 
 export const INITIAL_CLASS_SECTIONS: ClassSection[] = [
@@ -143,9 +142,9 @@ export const INITIAL_CLASS_SECTIONS: ClassSection[] = [
     semester_name: 'Học kỳ 1 (2024 - 2025)',
     lecturer_id: 1,
     lecturer_name: 'TS. Nguyễn Văn An',
-    max_capacity: 60,
+    capacity: 60,
     current_enrollment: 3,
-    status: 'ACTIVE',
+    status: 'OPEN',
     created_at: '2024-09-01T00:00:00Z',
   },
 ];
@@ -153,15 +152,17 @@ export const INITIAL_CLASS_SECTIONS: ClassSection[] = [
 export const INITIAL_ATTENDANCE_SESSIONS: AttendanceSession[] = [
   {
     id: 1,
+    session_code: 'DD-7K9M2Q',
     class_section_id: 1,
     section_code: 'INT1340-01',
     subject_name: 'Trí tuệ Nhân tạo & Thị giác Máy tính',
     lecturer_name: 'TS. Nguyễn Văn An',
-    session_code: 'SES-TODAY-INT1340-01',
     session_date: new Date().toISOString().split('T')[0],
-    start_time: new Date(Date.now() - 25 * 60000).toISOString(),
+    scheduled_start_at: new Date(Date.now() - 25 * 60000).toISOString(),
+    scheduled_end_at: new Date(Date.now() + 35 * 60000).toISOString(),
+    opened_at: new Date(Date.now() - 25 * 60000).toISOString(),
     session_status: 'OPEN',
-    grace_period_minutes: 20,
+    late_after_minutes: 20,
     total_enrolled: 3,
     present_count: 1,
     late_count: 1,
@@ -178,9 +179,10 @@ export const INITIAL_ATTENDANCE_RECORDS: AttendanceRecord[] = [
     student_code: 'B20DCCN001',
     student_name: 'Nguyễn Gia Duy',
     attendance_status: 'PRESENT',
-    check_in_time: new Date(Date.now() - 20 * 60000).toISOString(),
-    verification_method: 'AI_FACE',
-    confidence_score: 0.95,
+    marked_at: new Date(Date.now() - 20 * 60000).toISOString(),
+    recognition_status: 'MATCHED',
+    attendance_source: 'FACE',
+    similarity_score: 0.95,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -191,9 +193,10 @@ export const INITIAL_ATTENDANCE_RECORDS: AttendanceRecord[] = [
     student_code: 'B20DCCN002',
     student_name: 'Lê Hoàng Nam',
     attendance_status: 'LATE',
-    check_in_time: new Date(Date.now() - 2 * 60000).toISOString(),
-    verification_method: 'AI_FACE',
-    confidence_score: 0.91,
+    marked_at: new Date(Date.now() - 2 * 60000).toISOString(),
+    recognition_status: 'MATCHED',
+    attendance_source: 'FACE',
+    similarity_score: 0.91,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -204,8 +207,9 @@ export const INITIAL_ATTENDANCE_RECORDS: AttendanceRecord[] = [
     student_code: 'B20DCCN003',
     student_name: 'Phạm Thị Mai',
     attendance_status: 'ABSENT',
-    verification_method: 'AI_FACE',
-    confidence_score: undefined,
+    recognition_status: 'NOT_ATTEMPTED',
+    attendance_source: 'SYSTEM',
+    similarity_score: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -218,10 +222,11 @@ export const INITIAL_RECOGNITION_ATTEMPTS: RecognitionAttempt[] = [
     student_id: 1,
     student_code: 'B20DCCN001',
     student_name: 'Nguyễn Gia Duy',
-    attempt_status: 'SUCCESS',
+    outcome: 'MATCHED',
     similarity_score: 0.95,
-    ip_address: '192.168.1.15',
-    attempt_time: new Date(Date.now() - 20 * 60000).toISOString(),
+    model_name: 'insightface/buffalo_l',
+    model_version: '1.0',
+    attempted_at: new Date(Date.now() - 20 * 60000).toISOString(),
   },
   {
     id: 2,
@@ -229,10 +234,11 @@ export const INITIAL_RECOGNITION_ATTEMPTS: RecognitionAttempt[] = [
     student_id: 2,
     student_code: 'B20DCCN002',
     student_name: 'Lê Hoàng Nam',
-    attempt_status: 'SUCCESS',
+    outcome: 'MATCHED',
     similarity_score: 0.91,
-    ip_address: '192.168.1.18',
-    attempt_time: new Date(Date.now() - 2 * 60000).toISOString(),
+    model_name: 'insightface/buffalo_l',
+    model_version: '1.0',
+    attempted_at: new Date(Date.now() - 2 * 60000).toISOString(),
   },
   {
     id: 3,
@@ -240,10 +246,10 @@ export const INITIAL_RECOGNITION_ATTEMPTS: RecognitionAttempt[] = [
     student_id: 3,
     student_code: 'B20DCCN003',
     student_name: 'Phạm Thị Mai',
-    attempt_status: 'FAILED_NO_FACE',
-    failure_reason: 'Không phát hiện khuôn mặt trong khung hình',
-    ip_address: '192.168.1.20',
-    attempt_time: new Date(Date.now() - 15 * 60000).toISOString(),
+    outcome: 'QUALITY_REJECTED',
+    model_name: 'insightface/buffalo_l',
+    model_version: '1.0',
+    attempted_at: new Date(Date.now() - 15 * 60000).toISOString(),
   },
 ];
 

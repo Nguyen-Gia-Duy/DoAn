@@ -8,6 +8,12 @@ export interface Column<T> {
   className?: string;
 }
 
+export interface DataTableFilter<T> {
+  label: string;
+  options: { label: string; value: string }[];
+  getValue: (item: T) => string;
+}
+
 interface DataTableProps<T> {
   columns: Column<T>[];
   data: T[];
@@ -15,6 +21,7 @@ interface DataTableProps<T> {
   searchFilter?: (item: T, search: string) => boolean;
   pageSize?: number;
   actions?: React.ReactNode;
+  filters?: DataTableFilter<T>[];
 }
 
 export function DataTable<T extends { id?: number | string }>({
@@ -24,14 +31,22 @@ export function DataTable<T extends { id?: number | string }>({
   searchFilter,
   pageSize = 8,
   actions,
+  filters = [],
 }: DataTableProps<T>) {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [filterValues, setFilterValues] = useState<Record<number, string>>({});
 
   const filteredData = React.useMemo(() => {
-    if (!searchTerm.trim() || !searchFilter) return data;
-    return data.filter((item) => searchFilter(item, searchTerm.trim()));
-  }, [data, searchTerm, searchFilter]);
+    return data.filter((item) => {
+      const matchesSearch = !searchTerm.trim() || !searchFilter || searchFilter(item, searchTerm.trim());
+      const matchesFilters = filters.every((filter, index) => {
+        const selectedValue = filterValues[index];
+        return !selectedValue || filter.getValue(item) === selectedValue;
+      });
+      return matchesSearch && matchesFilters;
+    });
+  }, [data, searchTerm, searchFilter, filters, filterValues]);
 
   const totalPages = Math.ceil(filteredData.length / pageSize) || 1;
   const startIndex = (currentPage - 1) * pageSize;
@@ -41,7 +56,8 @@ export function DataTable<T extends { id?: number | string }>({
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
       {/* Table Toolbar */}
       <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800">
-        <div className="relative w-full sm:w-80">
+        <div className="flex flex-col sm:flex-row gap-2 w-full">
+          <div className="relative w-full sm:w-80">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
@@ -53,6 +69,24 @@ export function DataTable<T extends { id?: number | string }>({
             placeholder={searchPlaceholder}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white placeholder-slate-400"
           />
+          </div>
+          {filters.map((filter, index) => (
+            <select
+              key={`${filter.label}-${index}`}
+              aria-label={filter.label}
+              value={filterValues[index] || ''}
+              onChange={(event) => {
+                setFilterValues((current) => ({ ...current, [index]: event.target.value }));
+                setCurrentPage(1);
+              }}
+              className="w-full sm:w-auto px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-200"
+            >
+              <option value="">Tất cả {filter.label.toLowerCase()}</option>
+              {filter.options.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          ))}
         </div>
 
         {actions && <div className="flex items-center gap-3 w-full sm:w-auto justify-end">{actions}</div>}

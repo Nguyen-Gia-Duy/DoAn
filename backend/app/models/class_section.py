@@ -1,21 +1,22 @@
-from datetime import datetime
 import enum
-from sqlalchemy import String, Integer, Enum, ForeignKey, func
-from sqlalchemy.dialects.mysql import BIGINT, DATETIME
+from datetime import datetime
+from sqlalchemy import String, Enum, ForeignKey, CheckConstraint, Index, UniqueConstraint, func
+from sqlalchemy.dialects.mysql import BIGINT, DATETIME, SMALLINT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.core.database import Base
 
 class SectionStatus(str, enum.Enum):
-    PLANNING = "PLANNING"
-    ACTIVE = "ACTIVE"
+    PLANNED = "PLANNED"
+    OPEN = "OPEN"
+    IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
 
 class ClassSection(Base):
     __tablename__ = "class_sections"
 
-    id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=True)
-    section_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    id: Mapped[int] = mapped_column("class_section_id", BIGINT(unsigned=True), key="id", primary_key=True, autoincrement=True)
+    section_code: Mapped[str] = mapped_column(String(32), nullable=False)
     subject_id: Mapped[int] = mapped_column(
         BIGINT(unsigned=True), 
         ForeignKey("subjects.id", ondelete="RESTRICT"), 
@@ -31,23 +32,19 @@ class ClassSection(Base):
         ForeignKey("lecturers.id", ondelete="RESTRICT"), 
         nullable=False
     )
-    max_capacity: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
-    current_enrollment: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    status: Mapped[SectionStatus] = mapped_column(
-        Enum(SectionStatus), 
-        default=SectionStatus.ACTIVE, 
-        nullable=False
-    )
+    max_capacity: Mapped[int | None] = mapped_column("capacity", SMALLINT(unsigned=True), key="max_capacity", nullable=True)
+    status: Mapped[SectionStatus] = mapped_column("section_status", Enum(SectionStatus), key="status", default=SectionStatus.PLANNED, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DATETIME(fsp=6), 
         default=func.current_timestamp(6), 
         nullable=False
     )
-    updated_at: Mapped[datetime] = mapped_column(
-        DATETIME(fsp=6), 
-        default=func.current_timestamp(6), 
-        onupdate=func.current_timestamp(6), 
-        nullable=False
+    __table_args__ = (
+        UniqueConstraint("semester_id", "section_code", name="uq_class_sections_semester_code"),
+        UniqueConstraint("id", "section_code", name="uq_class_sections_id_section"),
+        CheckConstraint("capacity IS NULL OR capacity > 0", name="chk_class_sections_capacity"),
+        Index("idx_class_sections_lecturer_semester", "lecturer_id", "semester_id"),
+        Index("idx_class_sections_subject_semester", "subject_id", "semester_id"),
     )
 
     # Relationships

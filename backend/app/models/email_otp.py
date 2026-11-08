@@ -1,6 +1,6 @@
 from datetime import datetime
 import enum
-from sqlalchemy import String, Integer, Enum, ForeignKey, func
+from sqlalchemy import String, Integer, Enum, ForeignKey, Index, func
 from sqlalchemy.dialects.mysql import BIGINT, DATETIME
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.core.database import Base
@@ -12,13 +12,13 @@ class OTPPurpose(str, enum.Enum):
 
 class EmailOTP(Base):
     __tablename__ = "email_otps"
+    __table_args__ = (Index("idx_email_otps_user", "user_id"),)
 
     id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True), 
-        ForeignKey("users.id", ondelete="CASCADE"), 
+        BIGINT(unsigned=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
-        index=True
     )
     otp_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     purpose: Mapped[OTPPurpose] = mapped_column(

@@ -32,6 +32,8 @@ class StudentDashboardStats(BaseModel):
     has_face_profile: bool
     enrolled_courses_count: int
     total_attended_sessions: int
-    attendance_rate: float
+    attendance_rate: Optional[float]
+    semesters: List[Dict[str, Any]]
+    selected_semester_id: Optional[int]
     today_classes: List[Dict[str, Any]]
     recent_attendance_history: List[Dict[str, Any]]

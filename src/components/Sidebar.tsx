@@ -11,11 +11,12 @@ import {
   CheckCircle2,
   FileText,
   Clock,
-  ShieldCheck,
   History,
   Layers,
   Settings,
   HelpCircle,
+  FileCheck2,
+  UserRound,
 } from 'lucide-react';
 
 interface NavItem {
@@ -38,6 +39,8 @@ export const Sidebar: React.FC = () => {
           { name: 'Phiên điểm danh', path: '/admin/sessions', icon: <CheckCircle2 className="w-5 h-5" /> },
           { name: 'Nhận diện AI & Log', path: '/admin/recognition-attempts', icon: <History className="w-5 h-5" /> },
           { name: 'Nhật ký Kiểm toán', path: '/admin/audit-logs', icon: <FileText className="w-5 h-5" /> },
+          { name: 'Đề nghị điểm danh', path: '/admin/reviews', icon: <FileCheck2 className="w-5 h-5" /> },
+          { name: 'Hồ sơ tài khoản', path: '/account', icon: <UserRound className="w-5 h-5" /> },
         ];
       case 'LECTURER':
         return [
@@ -45,6 +48,8 @@ export const Sidebar: React.FC = () => {
           { name: 'Lớp học phần phụ trách', path: '/lecturer/sections', icon: <Layers className="w-5 h-5" /> },
           { name: 'Phiên điểm danh Trực tiếp', path: '/lecturer/live-attendance', icon: <Camera className="w-5 h-5" /> },
           { name: 'Lịch giảng dạy', path: '/lecturer/schedules', icon: <Calendar className="w-5 h-5" /> },
+          { name: 'Đề nghị điểm danh', path: '/lecturer/reviews', icon: <FileCheck2 className="w-5 h-5" /> },
+          { name: 'Hồ sơ tài khoản', path: '/account', icon: <UserRound className="w-5 h-5" /> },
         ];
       case 'STUDENT':
       default:
@@ -53,6 +58,9 @@ export const Sidebar: React.FC = () => {
           { name: 'Đăng ký Khuôn mặt AI', path: '/student/register-face', icon: <Camera className="w-5 h-5" /> },
           { name: 'Điểm danh Trực tiếp', path: '/student/check-in', icon: <CheckCircle2 className="w-5 h-5" /> },
           { name: 'Lịch sử & Chuyên cần', path: '/student/history', icon: <Clock className="w-5 h-5" /> },
+          { name: 'Học phần & Lịch học', path: '/student/courses', icon: <BookOpen className="w-5 h-5" /> },
+          { name: 'Đề nghị xem xét', path: '/student/reviews', icon: <FileCheck2 className="w-5 h-5" /> },
+          { name: 'Hồ sơ tài khoản', path: '/account', icon: <UserRound className="w-5 h-5" /> },
         ];
     }
   };
@@ -87,16 +95,6 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Database & Technology Card */}
-      <div className="mt-6 p-3.5 rounded-xl bg-blue-50/70 dark:bg-slate-800/80 border border-blue-100 dark:border-slate-700/60">
-        <div className="flex items-center gap-2 text-xs font-semibold text-blue-900 dark:text-blue-300">
-          <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-          <span>MySQL & AI Vision</span>
-        </div>
-        <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-          InsightFace + ArcFace 512D. Mã hóa AES-256 GCM. 21 bảng quan hệ chuẩn.
-        </p>
-      </div>
     </aside>
   );
 };

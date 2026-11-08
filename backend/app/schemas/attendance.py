@@ -1,108 +1,81 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Any
-from datetime import datetime, date
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
 
 class FaceRegisterRequest(BaseModel):
-    image_base64: str = Field(..., description="Ảnh khuôn mặt trực diện định dạng Base64 (data:image/jpeg;base64,...)")
-    consent_biometric: bool = Field(..., description="Đồng ý thu thập và xử lý dữ liệu sinh trắc học")
-    image_left_base64: Optional[str] = Field(None, description="Ảnh khuôn mặt quay trái (tùy chọn)")
-    image_right_base64: Optional[str] = Field(None, description="Ảnh khuôn mặt quay phải (tùy chọn)")
+    challenge_id: str = Field(..., min_length=36, max_length=36)
+    challenge_frames: list[str] = Field(..., min_length=3, max_length=3)
+    consent_biometric: bool
+    @model_validator(mode="after")
+    def validate_frame_sizes(self):
+        if any(len(frame) > 7_500_000 for frame in self.challenge_frames):
+            raise ValueError("Mỗi ảnh challenge không được vượt quá 5MB.")
+        return self
+
+
+class FaceChallengeRequest(BaseModel):
+    session_code: str | None = Field(
+        default=None,
+        min_length=9,
+        max_length=9,
+        pattern=r"^DD-[A-HJ-NP-Z2-9]{6}$",
+    )
+
+
+class FaceProfileRejectRequest(BaseModel):
+    reason: str = Field(..., min_length=10, max_length=500)
+
 
 class VerifyPoseRequest(BaseModel):
-    image_base64: str = Field(..., description="Ảnh frame camera để phân tích tư thế mặt và chất lượng")
+    image_base64: str = Field(..., max_length=7_500_000, description="Dữ liệu ảnh base64 tối đa 5MB")
 
-class VerifyPoseResponse(BaseModel):
-    face_detected: bool
-    pose_type: str # FRONTAL, LEFT, RIGHT, UNKNOWN
-    yaw_angle: float
-    roll_angle: float
-    is_clear: bool
-    is_bright: bool
-    quality_score: float
-    feedback: str
-    id: int
-    student_id: int
-    student_code: str
-    student_name: str
-    model_name: str
-    quality_score: float
-    is_active: bool
-    created_at: datetime
-    class Config:
-        from_attributes = True
 
 class AttendanceSessionCreate(BaseModel):
     class_section_id: int
-    schedule_id: Optional[int] = None
-    grace_period_minutes: int = 15
-
-class AttendanceSessionResponse(BaseModel):
-    id: int
-    class_section_id: int
-    section_code: str
-    subject_name: str
-    lecturer_name: str
-    schedule_id: Optional[int] = None
-    session_code: str
+    schedule_id: int | None = None
     session_date: date
-    start_time: datetime
-    end_time: Optional[datetime] = None
-    session_status: str
-    grace_period_minutes: int
-    total_enrolled: int = 0
-    present_count: int = 0
-    late_count: int = 0
-    absent_count: int = 0
-    created_at: datetime
-    class Config:
-        from_attributes = True
+    scheduled_start_at: datetime | None = None
+    scheduled_end_at: datetime | None = None
+    late_after_minutes: int = Field(default=0, ge=0, le=65535)
+
+    @model_validator(mode="after")
+    def require_schedule_or_times(self):
+        if self.schedule_id is None and (
+            self.scheduled_start_at is None or self.scheduled_end_at is None
+        ):
+            raise ValueError("Provide a schedule or both scheduled start and end times.")
+        return self
+
 
 class FaceCheckInRequest(BaseModel):
-    session_code: str
-    image_base64: str
-    device_info: Optional[str] = "Web Camera"
+    session_id: int | None = Field(default=None, gt=0)
+    session_code: str | None = Field(
+        default=None,
+        min_length=9,
+        max_length=9,
+        pattern=r"^DD-[A-HJ-NP-Z2-9]{6}$",
+    )
+    challenge_id: str = Field(..., min_length=36, max_length=36)
+    challenge_frames: list[str] = Field(..., min_length=3, max_length=3)
+    device_info: str | None = Field(default="Web Camera", max_length=255)
 
-class FaceCheckInResult(BaseModel):
-    success: bool
-    attendance_status: str # PRESENT, LATE, NEEDS_REVIEW
-    student_id: Optional[int] = None
-    student_code: Optional[str] = None
-    student_name: Optional[str] = None
-    similarity_score: Optional[float] = None
-    message: str
-    check_in_time: Optional[datetime] = None
+    @model_validator(mode="after")
+    def validate_challenge_frame_sizes(self):
+        if any(len(frame) > 7_500_000 for frame in self.challenge_frames):
+            raise ValueError("Mỗi ảnh challenge không được vượt quá 5MB.")
+        return self
 
-class AttendanceRecordResponse(BaseModel):
-    id: int
-    attendance_session_id: int
-    student_id: int
-    student_code: str
-    student_name: str
-    class_code: Optional[str] = None
-    attendance_status: str
-    check_in_time: Optional[datetime] = None
-    verification_method: str
-    confidence_score: Optional[float] = None
-    created_at: datetime
-    updated_at: datetime
-    class Config:
-        from_attributes = True
+    @model_validator(mode="after")
+    def require_one_session_identifier(self):
+        if (self.session_id is None) == (self.session_code is None):
+            raise ValueError("Provide exactly one of session_id or session_code.")
+        return self
+
 
 class AttendanceAdjustmentCreate(BaseModel):
     attendance_record_id: int
-    new_status: str # PRESENT, LATE, ABSENT, EXCUSED, NEEDS_REVIEW
-    reason: str
-
-class RecognitionAttemptResponse(BaseModel):
-    id: int
-    attendance_session_id: int
-    session_code: Optional[str] = None
-    student_id: Optional[int] = None
-    student_name: Optional[str] = None
-    attempt_status: str
-    similarity_score: Optional[float] = None
-    failure_reason: Optional[str] = None
-    ip_address: Optional[str] = None
-    attempt_time: datetime
-    class Config:
-        from_attributes = True
+    new_status: Literal["PRESENT", "LATE", "ABSENT", "EXCUSED", "NEEDS_REVIEW"]
+    reason: str = Field(..., min_length=1, max_length=500)
+    round_type: Literal["CHECK_IN", "CHECK_OUT"] | None = None

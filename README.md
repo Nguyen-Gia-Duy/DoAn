@@ -161,3 +161,4 @@ Hệ thống đã tích hợp sẵn thanh chuyển vai trò nhanh (**Persona Swi
 - Mẫu sinh trắc học được mã hóa bằng **AES-256 GCM** chuẩn NIST.
 - Cơ chế chống gian lận kiểm tra phân tích tần số Fourier và ràng buộc duy nhất 1 khuôn mặt.
 - Mọi biến đổi dữ liệu điểm danh thủ công đều phải lưu lý do điều chỉnh vào `attendance_adjustments` và ghi vết vào `audit_logs`.
+

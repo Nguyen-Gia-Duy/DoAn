@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { LogIn, Shield, School, GraduationCap, AlertCircle, Sparkles } from 'lucide-react';
+import { LogIn, AlertCircle } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login, user, activeRole } = useAuth();
   const navigate = useNavigate();
-  const [usernameOrEmail, setUsernameOrEmail] = useState('admin');
-  const [password, setPassword] = useState('Admin@123');
+  const [usernameOrEmail, setUsernameOrEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -40,12 +40,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const fillCredentials = (user: string, pass: string, role: 'ADMIN' | 'LECTURER' | 'STUDENT') => {
-    setUsernameOrEmail(user);
-    setPassword(pass);
-    setError(null);
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -74,14 +68,14 @@ export const LoginPage: React.FC = () => {
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Tài khoản hoặc Email
+                Email, mã sinh viên hoặc tên đăng nhập
               </label>
               <input
                 type="text"
                 required
                 value={usernameOrEmail}
                 onChange={(e) => setUsernameOrEmail(e.target.value)}
-                placeholder="VD: admin, an.nguyen@faceattend.edu.vn"
+                placeholder="Gmail, MSSV hoặc tên đăng nhập hiện có"
                 className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white"
               />
             </div>
@@ -118,46 +112,10 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Preset Persona Quick Fill Buttons */}
-          <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Tài khoản trải nghiệm mẫu:</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => fillCredentials('admin', 'Admin@123', 'ADMIN')}
-                className="p-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300 hover:bg-red-100 font-semibold flex flex-col items-center gap-1 text-center transition-colors"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Admin</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillCredentials('gv.an.nguyen', 'Lecturer@123', 'LECTURER')}
-                className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-semibold flex flex-col items-center gap-1 text-center transition-colors"
-              >
-                <School className="w-4 h-4" />
-                <span>Giảng viên</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillCredentials('sv.b20dccn001', 'Student@123', 'STUDENT')}
-                className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-semibold flex flex-col items-center gap-1 text-center transition-colors"
-              >
-                <GraduationCap className="w-4 h-4" />
-                <span>Sinh viên</span>
-              </button>
-            </div>
-          </div>
-
           <div className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            Sinh viên chưa kích hoạt tài khoản?{' '}
-            <Link to="/register" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-              Đăng ký & Nhận OTP Gmail
+            Sinh viên cần xác minh tài khoản?{' '}
+            <Link to="/verify-otp" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+              Nhập mã OTP
             </Link>
           </div>
         </div>

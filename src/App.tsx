@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RoleName } from './types';
 import MainLayout from './layouts/MainLayout';
 import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
+import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import VerifyOtpPage from './pages/auth/VerifyOtpPage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import StudentsManagementPage from './pages/admin/StudentsManagementPage';
@@ -14,11 +14,15 @@ import SessionsManagementPage from './pages/admin/SessionsManagementPage';
 import RecognitionAttemptsPage from './pages/admin/RecognitionAttemptsPage';
 import AuditLogsPage from './pages/admin/AuditLogsPage';
 import LecturerDashboardPage from './pages/lecturer/LecturerDashboardPage';
+import LecturerClassSectionsPage from './pages/lecturer/LecturerClassSectionsPage';
 import LiveAttendancePage from './pages/lecturer/LiveAttendancePage';
 import StudentDashboardPage from './pages/student/StudentDashboardPage';
 import FaceRegistrationPage from './pages/student/FaceRegistrationPage';
 import FaceCheckInPage from './pages/student/FaceCheckInPage';
 import StudentHistoryPage from './pages/student/StudentHistoryPage';
+import StudentCoursesPage from './pages/student/StudentCoursesPage';
+import AccountPage from './pages/AccountPage';
+import AttendanceReviewsPage from './pages/AttendanceReviewsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ShieldAlert } from 'lucide-react';
 
@@ -108,7 +112,8 @@ export default function App() {
         <Routes>
           {/* Public Auth Routes */}
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/register" element={<Navigate to="/verify-otp" replace />} />
           <Route path="/verify-otp" element={<VerifyOtpPage />} />
 
           {/* Root Redirector */}
@@ -173,6 +178,14 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/admin/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <AttendanceReviewsPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Lecturer Exclusive Routes */}
             <Route
@@ -187,7 +200,7 @@ export default function App() {
               path="/lecturer/sections"
               element={
                 <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
-                  <AcademicManagementPage />
+                  <LecturerClassSectionsPage />
                 </ProtectedRoute>
               }
             />
@@ -203,7 +216,15 @@ export default function App() {
               path="/lecturer/schedules"
               element={
                 <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
-                  <AcademicManagementPage />
+                  <LecturerClassSectionsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/lecturer/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['LECTURER', 'ADMIN']}>
+                  <AttendanceReviewsPage />
                 </ProtectedRoute>
               }
             />
@@ -238,6 +259,30 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['STUDENT', 'ADMIN']}>
                   <StudentHistoryPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/courses"
+              element={
+                <ProtectedRoute allowedRoles={['STUDENT']}>
+                  <StudentCoursesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/student/reviews"
+              element={
+                <ProtectedRoute allowedRoles={['STUDENT']}>
+                  <AttendanceReviewsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/account"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'LECTURER', 'STUDENT']}>
+                  <AccountPage />
                 </ProtectedRoute>
               }
             />

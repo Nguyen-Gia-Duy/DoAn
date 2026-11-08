@@ -1,19 +1,22 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Camera, RefreshCw, CheckCircle, AlertCircle, Sparkles, Upload } from 'lucide-react';
+import { Camera, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
 
 interface WebcamCaptureProps {
   onCapture: (imageBase64: string) => void;
   actionButtonText?: string;
   isProcessing?: boolean;
+  challengeAction?: string;
 }
 
 export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
   onCapture,
   actionButtonText = 'Chụp ảnh & Điểm danh',
   isProcessing = false,
+  challengeAction,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -31,6 +34,7 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
         },
         audio: false,
       });
+      streamRef.current = mediaStream;
       setStream(mediaStream);
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
@@ -38,7 +42,7 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
     } catch (err: any) {
       console.error('Camera access error:', err);
       setCameraError(
-        'Không thể mở webcam hoặc quyền truy cập camera bị từ chối. Bạn có thể sử dụng ảnh tải lên thay thế.'
+        'Không thể mở webcam hoặc quyền truy cập camera bị từ chối. Challenge yêu cầu camera; ảnh tải lên không được chấp nhận.'
       );
     }
   };
@@ -46,12 +50,13 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
   useEffect(() => {
     startCamera();
     return () => {
-      // Dọn dẹp stream khi unmount
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
+
+  useEffect(() => {
+    setCapturedImage(null);
+  }, [challengeAction]);
 
   // Chụp ảnh từ khung hình video hiện tại
   const captureFrame = () => {
@@ -83,19 +88,6 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
   const handleConfirm = () => {
     if (capturedImage) {
       onCapture(capturedImage);
-    }
-  };
-
-  // Hỗ trợ tải file ảnh nếu webcam không khả dụng
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        setCapturedImage(base64);
-      };
-      reader.readAsDataURL(file);
     }
   };
 
@@ -133,17 +125,15 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
             <div className="absolute top-4 left-4 right-4 flex items-center justify-between text-xs text-white bg-slate-900/60 backdrop-blur-md px-3.5 py-2 rounded-xl">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                <span className="font-medium text-emerald-400">AI CAMERA LIVE</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-slate-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>InsightFace 512D</span>
+                <span className="font-medium text-emerald-400">CAMERA ĐANG BẬT</span>
               </div>
             </div>
 
             <div className="absolute bottom-4 inset-x-4 text-center">
               <span className="inline-block bg-slate-900/75 backdrop-blur-md text-slate-200 text-xs px-3.5 py-1.5 rounded-full font-medium shadow-md">
-                Căn chỉnh khuôn mặt vào khung elip và giữ thẳng góc
+                {challengeAction
+                  ? `Challenge máy chủ: ${challengeAction === 'FRONTAL' ? 'nhìn thẳng' : challengeAction === 'LEFT' ? 'quay trái' : 'quay phải'}`
+                  : 'Căn chỉnh khuôn mặt vào khung elip'}
               </span>
             </div>
           </>
@@ -156,11 +146,6 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
           <div className="absolute inset-0 bg-slate-900/90 p-6 flex flex-col items-center justify-center text-center text-white">
             <AlertCircle className="w-12 h-12 text-amber-400 mb-3" />
             <p className="text-sm text-slate-300 mb-4">{cameraError}</p>
-            <label className="cursor-pointer px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors">
-              <Upload className="w-4 h-4" />
-              Tải ảnh chân dung từ máy tính
-              <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
-            </label>
           </div>
         )}
       </div>
