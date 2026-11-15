@@ -498,8 +498,10 @@ class AcademicService:
 
     # 5. Subjects
     @staticmethod
-    def get_subjects(db: Session) -> List[Dict[str, Any]]:
+    def get_subjects(db: Session, department_id: Optional[int] = None) -> List[Dict[str, Any]]:
         query = db.query(Subject)
+        if department_id:
+            query = query.filter(Subject.departments.any(Department.id == department_id))
         results = []
         for sub in query.all():
             results.append({
@@ -509,6 +511,8 @@ class AcademicService:
                 "credits": sub.credits,
                 "description": sub.description,
                 "is_active": sub.is_active,
+                "department_ids": [d.id for d in sub.departments],
+                "department_names": [d.department_name for d in sub.departments],
             })
         return results
 
@@ -517,7 +521,12 @@ class AcademicService:
         existing = db.query(Subject).filter(Subject.subject_code == data.subject_code).first()
         if existing:
             raise HTTPException(status_code=400, detail=f"Mã môn học '{data.subject_code}' đã tồn tại.")
-        sub = Subject(**data.model_dump())
+        values = data.model_dump()
+        dept_ids = values.pop("department_ids", None)
+        sub = Subject(**values)
+        if dept_ids:
+            depts = db.query(Department).filter(Department.id.in_(dept_ids)).all()
+            sub.departments = depts
         db.add(sub)
         db.commit()
         db.refresh(sub)
@@ -529,6 +538,13 @@ class AcademicService:
         if not sub:
             raise HTTPException(status_code=404, detail="Môn học không tồn tại.")
         updates = data.model_dump(exclude_unset=True)
+        if "department_ids" in updates:
+            dept_ids = updates.pop("department_ids")
+            if dept_ids is not None:
+                depts = db.query(Department).filter(Department.id.in_(dept_ids)).all()
+                sub.departments = depts
+            else:
+                sub.departments = []
         for key, value in updates.items():
             setattr(sub, key, value)
         db.commit()
@@ -649,21 +665,29 @@ class AcademicService:
 
     # 7. Class Sections
     @staticmethod
-    def get_class_sections(db: Session, lecturer_id: Optional[int] = None, semester_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_class_sections(
+        db: Session,
+        lecturer_id: Optional[int] = None,
+        semester_id: Optional[int] = None,
+        department_id: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         query = (
-            db.query(ClassSection, Subject, Lecturer, User, Semester)
+            db.query(ClassSection, Subject, Lecturer, User, Semester, Department)
             .join(Subject, ClassSection.subject_id == Subject.id)
             .join(Lecturer, ClassSection.lecturer_id == Lecturer.id)
             .join(User, Lecturer.user_id == User.id)
             .join(Semester, ClassSection.semester_id == Semester.id)
+            .join(Department, Lecturer.department_id == Department.id)
         )
         if lecturer_id:
             query = query.filter(ClassSection.lecturer_id == lecturer_id)
         if semester_id:
             query = query.filter(ClassSection.semester_id == semester_id)
+        if department_id:
+            query = query.filter(Lecturer.department_id == department_id)
 
         results = []
-        for cs, sub, lec, u, sem in query.all():
+        for cs, sub, lec, u, sem, dept in query.all():
             current_enrollment = db.query(func.count(Enrollment.id)).filter(
                 Enrollment.class_section_id == cs.id,
                 Enrollment.enrollment_status == EnrollmentStatus.REGISTERED,
@@ -678,6 +702,8 @@ class AcademicService:
                 "semester_name": sem.semester_name,
                 "lecturer_id": cs.lecturer_id,
                 "lecturer_name": u.full_name,
+                "department_id": lec.department_id,
+                "department_name": dept.department_name,
                 "capacity": cs.max_capacity,
                 "current_enrollment": current_enrollment,
                 "status": cs.status.value,
@@ -696,6 +722,21 @@ class AcademicService:
             raise HTTPException(status_code=400, detail="Chỉ có thể phân công môn học đang hoạt động và giảng viên đang công tác.")
         if semester.semester_status in [SemesterStatus.COMPLETED, SemesterStatus.CANCELLED]:
             raise HTTPException(status_code=400, detail="Không thể tạo lớp học phần cho học kỳ đã kết thúc hoặc bị hủy.")
+
+        # Kiểm tra tính hợp lệ của tổ hợp Môn học - Khoa - Giảng viên
+        subject_dept_ids = [d.id for d in subject.departments]
+        if not subject_dept_ids:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Môn học '{subject.subject_name}' ({subject.subject_code}) chưa được phân công cho bất kỳ khoa nào. Vui lòng phân khoa cho môn học trước khi mở lớp học phần."
+            )
+        if lecturer.department_id not in subject_dept_ids:
+            lecturer_dept_name = lecturer.department.department_name if lecturer.department else f"Khoa ID {lecturer.department_id}"
+            allowed_dept_names = ", ".join(d.department_name for d in subject.departments)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tổ hợp không hợp lệ: Giảng viên thuộc khoa '{lecturer_dept_name}', không thuộc khoa phụ trách môn học '{subject.subject_name}' (khoa hợp lệ: {allowed_dept_names})."
+            )
 
         section_code = data.section_code.strip()
         existing = db.query(ClassSection).filter(
@@ -749,6 +790,32 @@ class AcademicService:
         if "section_status" in updates:
             cs.status = SectionStatus(updates["section_status"])
 
+        # Kiểm tra môn học và giảng viên nếu có cập nhật
+        target_subject_id = updates.get("subject_id") or cs.subject_id
+        target_lecturer_id = updates.get("lecturer_id") or cs.lecturer_id
+        if "subject_id" in updates or "lecturer_id" in updates:
+            target_sub = db.query(Subject).filter(Subject.id == target_subject_id).first()
+            target_lec = db.query(Lecturer).filter(Lecturer.id == target_lecturer_id).first()
+            if not target_sub or not target_lec:
+                raise HTTPException(status_code=404, detail="Môn học hoặc giảng viên không tồn tại.")
+            if not target_sub.is_active or target_lec.status != LecturerStatus.ACTIVE:
+                raise HTTPException(status_code=400, detail="Chỉ có thể phân công môn học đang hoạt động và giảng viên đang công tác.")
+            sub_dept_ids = [d.id for d in target_sub.departments]
+            if not sub_dept_ids:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Môn học '{target_sub.subject_name}' ({target_sub.subject_code}) chưa được phân công cho bất kỳ khoa nào."
+                )
+            if target_lec.department_id not in sub_dept_ids:
+                lec_dept_name = target_lec.department.department_name if target_lec.department else f"Khoa ID {target_lec.department_id}"
+                allowed_dept_names = ", ".join(d.department_name for d in target_sub.departments)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Tổ hợp không hợp lệ: Giảng viên thuộc khoa '{lec_dept_name}', không thuộc khoa phụ trách môn học '{target_sub.subject_name}' (khoa hợp lệ: {allowed_dept_names})."
+                )
+            if "subject_id" in updates:
+                cs.subject_id = updates["subject_id"]
+
         if "lecturer_id" in updates:
             lec = db.query(Lecturer).filter(Lecturer.id == updates["lecturer_id"]).first()
             if not lec:
@@ -786,7 +853,8 @@ class AcademicService:
             "section_code": cs.section_code,
             "capacity": cs.max_capacity,
             "status": cs.status.value,
-            "lecturer_id": cs.lecturer_id
+            "lecturer_id": cs.lecturer_id,
+            "subject_id": cs.subject_id,
         }
 
     # 8. Enrollments
@@ -1156,25 +1224,57 @@ class AcademicService:
         return schedule
 
     @staticmethod
-    def get_schedules(db: Session, lecturer_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_schedules(
+        db: Session,
+        lecturer_id: Optional[int] = None,
+        department_id: Optional[int] = None,
+        semester_id: Optional[int] = None,
+        subject_id: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         query = (
-            db.query(Schedule, ClassSection.section_code, Subject.subject_name,
-                     Classroom.room_code, Classroom.building_code)
+            db.query(
+                Schedule,
+                ClassSection,
+                Subject,
+                Classroom,
+                Lecturer,
+                User,
+                Department,
+                Semester,
+            )
             .join(ClassSection, Schedule.class_section_id == ClassSection.id)
             .join(Subject, ClassSection.subject_id == Subject.id)
             .join(Classroom, Schedule.classroom_id == Classroom.id)
+            .join(Lecturer, ClassSection.lecturer_id == Lecturer.id)
+            .join(User, Lecturer.user_id == User.id)
+            .join(Department, Lecturer.department_id == Department.id)
+            .join(Semester, ClassSection.semester_id == Semester.id)
         )
         if lecturer_id is not None:
             query = query.filter(ClassSection.lecturer_id == lecturer_id)
+        if department_id is not None:
+            query = query.filter(Lecturer.department_id == department_id)
+        if semester_id is not None:
+            query = query.filter(ClassSection.semester_id == semester_id)
+        if subject_id is not None:
+            query = query.filter(ClassSection.subject_id == subject_id)
 
         return [
             {
                 "id": schedule.id,
                 "class_section_id": schedule.class_section_id,
-                "section_code": section_code,
-                "subject_name": subject_name,
+                "section_code": section.section_code,
+                "subject_id": subject.id,
+                "subject_name": subject.subject_name,
+                "semester_id": section.semester_id,
+                "semester_name": semester.semester_name,
+                "lecturer_id": section.lecturer_id,
+                "lecturer_name": user.full_name,
+                "department_id": lecturer.department_id,
+                "department_name": department.department_name,
                 "classroom_id": schedule.classroom_id,
-                "room_code": room_code,
+                "room_code": classroom.room_code,
+                "building_code": classroom.building_code,
                 "weekday": schedule.weekday,
                 "starts_at": schedule.starts_at.isoformat(),
                 "ends_at": schedule.ends_at.isoformat(),
@@ -1182,7 +1282,7 @@ class AcademicService:
                 "effective_until": schedule.effective_until.isoformat() if schedule.effective_until else None,
                 "schedule_status": schedule.schedule_status.value,
             }
-            for schedule, section_code, subject_name, room_code, _building_code
+            for schedule, section, subject, classroom, lecturer, user, department, semester
             in query.order_by(Schedule.weekday, Schedule.starts_at).all()
         ]
 

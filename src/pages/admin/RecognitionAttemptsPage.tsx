@@ -95,10 +95,10 @@ export const RecognitionAttemptsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
           <Cpu className="w-7 h-7 text-blue-600" />
-          NHẬT KÝ NHẬN DIỆN KHUÔN MẶT AI (RECOGNITION ATTEMPTS)
+          Nhật ký nhận diện khuôn mặt AI
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Theo dõi toàn bộ các lần quét camera, độ tin cậy Cosine Similarity và cảnh báo bất thường trong bảng <code>recognition_attempts</code>
+          Theo dõi các lần quét camera, độ tin cậy nhận diện và các trường hợp cần kiểm tra.
         </p>
       </div>
 

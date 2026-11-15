@@ -78,6 +78,7 @@ class SubjectCreate(BaseModel):
     credits: int = Field(..., ge=1, le=255)
     description: str | None = Field(None, max_length=1000)
     is_active: bool = True
+    department_ids: list[int] | None = None
 
 
 class SubjectUpdate(BaseModel):
@@ -85,6 +86,7 @@ class SubjectUpdate(BaseModel):
     credits: int | None = Field(None, ge=1, le=255)
     description: str | None = Field(None, max_length=1000)
     is_active: bool | None = None
+    department_ids: list[int] | None = None
 
 
 class SemesterCreate(BaseModel):
@@ -128,6 +130,7 @@ class ClassSectionUpdate(BaseModel):
     capacity: int | None = Field(None, ge=1, le=65535)
     section_status: Literal["PLANNED", "OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"] | None = None
     lecturer_id: int | None = None
+    subject_id: int | None = None
 
 
 class EnrollmentCreate(BaseModel):

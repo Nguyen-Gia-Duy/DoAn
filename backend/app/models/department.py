@@ -26,3 +26,8 @@ class Department(Base):
     # Relationships
     administrative_classes: Mapped[list["AdministrativeClass"]] = relationship("AdministrativeClass", back_populates="department")
     lecturers: Mapped[list["Lecturer"]] = relationship("Lecturer", back_populates="department")
+    subjects: Mapped[list["Subject"]] = relationship(
+        "Subject",
+        secondary="department_subjects",
+        back_populates="departments",
+    )

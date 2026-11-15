@@ -5,9 +5,10 @@ import numpy as np
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from sqlalchemy.orm import Session
-from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
 from backend.app.core.config import settings
-from backend.app.core.security import encrypt_face_embedding, decrypt_face_embedding
+from backend.app.core.security import encrypt_face_embedding, verify_password
 from backend.app.models.student import Student
 from backend.app.models.user import User
 from backend.app.models.face_profile import FaceProfile, FaceProfileStatus
@@ -71,6 +72,8 @@ class FaceService:
                 "roll_angle": 0.0,
                 "is_clear": False,
                 "is_bright": False,
+                "pad_available": False,
+                "is_live": False,
                 "quality_score": 0.0,
                 "feedback": "Không tìm thấy khuôn mặt trong khung hình."
             }
@@ -83,6 +86,8 @@ class FaceService:
                 "roll_angle": 0.0,
                 "is_clear": False,
                 "is_bright": False,
+                "pad_available": False,
+                "is_live": False,
                 "quality_score": 0.0,
                 "feedback": f"Phát hiện {len(detected_faces)} khuôn mặt. Vui lòng chỉ một người đứng trước camera."
             }
@@ -102,6 +107,15 @@ class FaceService:
             feedback = "Khuôn mặt nghiêng sang trái."
         elif pose["pose_type"] == "RIGHT":
             feedback = "Khuôn mặt nghiêng sang phải."
+        pad_result = (
+            security_guard.check_presentation_attack(image, bbox)
+            if quality["passed"]
+            else {"available": False, "is_live": False, "reason": None}
+        )
+        if quality["passed"] and not pad_result["available"]:
+            feedback = f"Không thể kiểm tra PAD: {pad_result['reason']}"
+        elif quality["passed"] and not pad_result["is_live"]:
+            feedback = pad_result["reason"] or "PAD không xác nhận khuôn mặt thật."
 
         return {
             "face_detected": True,
@@ -110,9 +124,39 @@ class FaceService:
             "roll_angle": pose["roll_angle"],
             "is_clear": quality["blur_score"] >= quality_analyzer.blur_threshold,
             "is_bright": bool(40.0 <= quality["brightness_score"] <= 225.0),
+            "pad_available": pad_result["available"],
+            "is_live": pad_result["is_live"],
             "quality_score": quality["overall_score"],
             "feedback": feedback
         }
+
+    @staticmethod
+    def create_registration_challenge(
+        db: Session, user_id: int, student_id: int
+    ) -> Dict[str, Any]:
+        existing_profile = db.query(FaceProfile.id).filter(
+            FaceProfile.student_id == student_id
+        ).first()
+        if existing_profile:
+            raise HTTPException(
+                status_code=409,
+                detail="Hồ sơ khuôn mặt đã tồn tại. Hãy dùng chức năng cập nhật trong Hồ sơ tài khoản.",
+            )
+        return face_challenge_service.issue(db, user_id, "REGISTRATION")
+
+    @staticmethod
+    def create_update_challenge(
+        db: Session, user_id: int, student_id: int
+    ) -> Dict[str, Any]:
+        existing_profile = db.query(FaceProfile.id).filter(
+            FaceProfile.student_id == student_id
+        ).first()
+        if not existing_profile:
+            raise HTTPException(
+                status_code=404,
+                detail="Chưa có hồ sơ khuôn mặt để cập nhật. Hãy đăng ký khuôn mặt trước.",
+            )
+        return face_challenge_service.issue(db, user_id, "REGISTRATION")
 
     @classmethod
     def register_face_profile(
@@ -124,6 +168,7 @@ class FaceService:
         consent_biometric: bool,
         user_id: int,
         ip_address: Optional[str] = None,
+        is_update: bool = False,
     ) -> Dict[str, Any]:
         # 1. Kiểm tra sự đồng ý xử lý dữ liệu sinh trắc học
         if not consent_biometric:
@@ -141,6 +186,17 @@ class FaceService:
         student = db.query(Student).filter(Student.id == student_id).first()
         if not student:
             raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ sinh viên.")
+
+        existing_profile = db.query(FaceProfile).filter(
+            FaceProfile.student_id == student.id
+        ).first()
+        if not is_update and existing_profile:
+            raise HTTPException(
+                status_code=409,
+                detail="Hồ sơ khuôn mặt đã tồn tại. Hãy dùng chức năng cập nhật trong Hồ sơ tài khoản.",
+            )
+        if is_update and not existing_profile:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ khuôn mặt để cập nhật.")
 
         actions = face_challenge_service.consume(
             db, challenge_id, user_id, "REGISTRATION"
@@ -223,7 +279,16 @@ class FaceService:
         encrypted_bytes = encrypt_face_embedding(fused_embedding)
 
         # 8. Lưu vào bảng face_profiles
-        existing_profile = db.query(FaceProfile).filter(FaceProfile.student_id == student.id).first()
+        existing_profile = db.query(FaceProfile).filter(
+            FaceProfile.student_id == student.id
+        ).with_for_update().first()
+        if not is_update and existing_profile:
+            raise HTTPException(
+                status_code=409,
+                detail="Hồ sơ khuôn mặt đã được tạo trong một yêu cầu khác. Hãy dùng chức năng cập nhật.",
+            )
+        if is_update and not existing_profile:
+            raise HTTPException(status_code=409, detail="Hồ sơ khuôn mặt không còn tồn tại để cập nhật.")
         now = datetime.now()
         if existing_profile:
             existing_profile.encrypted_template = encrypted_bytes
@@ -253,7 +318,11 @@ class FaceService:
         # Ghi log kiểm toán
         db.add(AuditLog(
             user_id=user_id,
-            action="FACE_PROFILE_REGISTERED_MULTI_POSE",
+            action=(
+                "FACE_PROFILE_UPDATED_MULTI_POSE"
+                if is_update
+                else "FACE_PROFILE_REGISTERED_MULTI_POSE"
+            ),
             entity_type="face_profiles",
             entity_id=str(student.id),
             details={
@@ -265,16 +334,55 @@ class FaceService:
             ip_address=ip_address
         ))
 
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+            if not is_update:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Hồ sơ khuôn mặt đã được tạo trong một yêu cầu khác.",
+                ) from error
+            raise
 
         return {
             "success": True,
-            "message": "Đã đăng ký hồ sơ sau challenge PAD ba tư thế.",
+            "message": (
+                "Đã cập nhật hồ sơ khuôn mặt sau khi xác thực lại danh tính và PAD."
+                if is_update
+                else "Đã đăng ký hồ sơ sau challenge PAD ba tư thế."
+            ),
             "quality_score": quality_by_pose["FRONTAL"]["overall_score"],
             "model_name": profile.model_name,
             "poses_count": len(embeddings_by_pose),
             "student_code": student.student_code
         }
+
+    @classmethod
+    def update_face_profile(
+        cls,
+        db: Session,
+        student_id: int,
+        challenge_id: str,
+        challenge_frames: list[str],
+        consent_biometric: bool,
+        current_password: str,
+        user_id: int,
+        ip_address: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user or not verify_password(current_password, user.password_hash):
+            raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác.")
+        return cls.register_face_profile(
+            db=db,
+            student_id=student_id,
+            challenge_id=challenge_id,
+            challenge_frames=challenge_frames,
+            consent_biometric=consent_biometric,
+            user_id=user_id,
+            ip_address=ip_address,
+            is_update=True,
+        )
 
     @staticmethod
     def revoke_face_profile(db: Session, student_id: int, user_id: int, ip_address: Optional[str] = None) -> Dict[str, Any]:

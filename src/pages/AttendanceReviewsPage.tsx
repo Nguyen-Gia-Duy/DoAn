@@ -3,6 +3,7 @@ import axios from 'axios';
 import { AlertCircle, FileCheck2, Send } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import { attendanceStatusMeta, getAttendanceStatusLabel } from '../utils/display';
 
 type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED' | 'NEEDS_REVIEW';
 type RoundType = 'CHECK_IN' | 'CHECK_OUT';
@@ -39,14 +40,6 @@ interface ReviewRequest {
   student_code?: string;
   student_name?: string;
 }
-
-const statusNames: Record<AttendanceStatus, string> = {
-  PRESENT: 'Có mặt',
-  LATE: 'Đi muộn',
-  ABSENT: 'Vắng',
-  EXCUSED: 'Có phép',
-  NEEDS_REVIEW: 'Cần xem xét',
-};
 
 const errorMessage = (error: unknown) =>
   axios.isAxiosError(error)
@@ -170,7 +163,7 @@ export const AttendanceReviewsPage: React.FC = () => {
               <option value="">Kết quả tổng hợp cả buổi</option>
               {(records.find((record) => String(record.id) === recordId)?.rounds || []).map((round) => (
                 <option key={round.round_type} value={round.round_type}>
-                  {round.round_type === 'CHECK_IN' ? 'Lượt đầu giờ' : 'Lượt cuối giờ'} — {statusNames[round.attendance_status]}
+                  {round.round_type === 'CHECK_IN' ? 'Lượt đầu giờ' : 'Lượt cuối giờ'} — {getAttendanceStatusLabel(round.attendance_status)}
                 </option>
               ))}
             </select>
@@ -194,7 +187,7 @@ export const AttendanceReviewsPage: React.FC = () => {
                 <p className="mt-2 text-sm"><strong>Lý do:</strong> {request.reason}</p>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                   {request.round_type ? `${request.round_type === 'CHECK_IN' ? 'Đầu giờ' : 'Cuối giờ'} · ` : 'Tổng hợp · '}
-                  Hiện tại: {statusNames[request.current_status]}
+                  Hiện tại: {getAttendanceStatusLabel(request.current_status)}
                 </p>
               </div>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-slate-800">
@@ -203,14 +196,14 @@ export const AttendanceReviewsPage: React.FC = () => {
             </div>
             {request.response && <p className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800"><strong>Phản hồi:</strong> {request.response}</p>}
             {request.before_status && request.after_status && (
-              <p className="text-xs text-slate-500">Trước: {statusNames[request.before_status]} · Sau: {statusNames[request.after_status]}</p>
+              <p className="text-xs text-slate-500">Trước: {getAttendanceStatusLabel(request.before_status)} · Sau: {getAttendanceStatusLabel(request.after_status)}</p>
             )}
             {!isStudent && request.request_status === 'PENDING' && (
               <div className="space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <label className="block text-sm font-medium">Trạng thái sau khi chấp nhận
                   <select value={newStatuses[request.id] || ''} onChange={(event) => setNewStatuses((current) => ({ ...current, [request.id]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
                     <option value="">Chọn trạng thái kết quả</option>
-                    {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {Object.entries(attendanceStatusMeta).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}
                   </select>
                 </label>
                 <label className="block text-sm font-medium">Phản hồi

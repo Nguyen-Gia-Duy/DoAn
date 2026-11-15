@@ -25,4 +25,9 @@ class Subject(Base):
     )
 
     # Relationships
+    departments: Mapped[list["Department"]] = relationship(
+        "Department",
+        secondary="department_subjects",
+        back_populates="subjects",
+    )
     class_sections: Mapped[list["ClassSection"]] = relationship("ClassSection", back_populates="subject")

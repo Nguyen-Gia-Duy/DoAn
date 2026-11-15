@@ -60,11 +60,8 @@ class AttendanceService:
         if not session:
             raise HTTPException(status_code=404, detail="Không tìm thấy phiên điểm danh.")
         now = cls._server_now()
-        if session.session_status != SessionStatus.OPEN:
+        if session.session_status not in (SessionStatus.OPEN, SessionStatus.CLOSED):
             raise HTTPException(status_code=409, detail="Phiên điểm danh không mở.")
-        round_type = cls._round_for_time(session, now)
-        if round_type is None:
-            raise HTTPException(status_code=400, detail="Hiện không nằm trong cửa sổ điểm danh.")
         enrollment = db.query(Enrollment.id).filter(
             Enrollment.class_section_id == session.class_section_id,
             Enrollment.student_id == student_id,
@@ -72,13 +69,77 @@ class AttendanceService:
         ).first()
         if not enrollment:
             raise HTTPException(status_code=403, detail="Bạn không ghi danh lớp học phần này.")
-        return face_challenge_service.issue(
+        active_profile = db.query(FaceProfile.id).filter(
+            FaceProfile.student_id == student_id,
+            FaceProfile.profile_status == FaceProfileStatus.ACTIVE,
+        ).first()
+        if not active_profile:
+            raise HTTPException(
+                status_code=400,
+                detail="Bạn chưa có hồ sơ khuôn mặt đang hoạt động. Hãy đăng ký hoặc cập nhật trong Hồ sơ tài khoản.",
+            )
+        section = db.query(ClassSection).filter(
+            ClassSection.id == session.class_section_id
+        ).first()
+        if not section:
+            raise HTTPException(status_code=404, detail="Không tìm thấy lớp học phần của phiên.")
+        subject = db.query(Subject).filter(Subject.id == section.subject_id).first()
+        if not subject:
+            raise HTTPException(status_code=404, detail="Không tìm thấy học phần của phiên.")
+        round_records = db.query(AttendanceRoundRecord).filter(
+            AttendanceRoundRecord.attendance_session_id == session.id,
+            AttendanceRoundRecord.student_id == student_id,
+        ).all()
+        by_round = {record.round_type: record for record in round_records}
+        if session.session_status == SessionStatus.CLOSED:
+            check_in_complete = cls._round_record_is_complete(
+                by_round.get(AttendanceRoundType.CHECK_IN)
+            )
+            check_out_complete = cls._round_record_is_complete(
+                by_round.get(AttendanceRoundType.CHECK_OUT)
+            )
+            if check_in_complete and check_out_complete:
+                attendance_state = "ALL_ROUNDS_COMPLETED"
+            elif check_in_complete:
+                attendance_state = "CHECK_OUT_WINDOW_CLOSED"
+            else:
+                attendance_state = "CHECK_IN_WINDOW_CLOSED"
+            round_type = None
+        else:
+            attendance_state, round_type = cls._attendance_progress_state(
+                session, by_round, now
+            )
+        session_info = {
+            "session_code": session.session_code,
+            "session_status": session.session_status.value,
+            "round_type": round_type.value if round_type else None,
+            "section_code": section.section_code,
+            "subject_name": subject.subject_name,
+            "session_date": session.session_date.isoformat(),
+            "scheduled_start_at": session.scheduled_start_at.isoformat(),
+            "scheduled_end_at": session.scheduled_end_at.isoformat(),
+        }
+        progress = {
+            "attendance_state": attendance_state,
+            "rounds": cls._round_results_payload(by_round),
+            "session": session_info,
+        }
+        if round_type is None:
+            return progress
+
+        challenge = face_challenge_service.issue(
             db,
             user_id,
             "ATTENDANCE",
             attendance_session=session,
             round_type=round_type.value,
         )
+        return {
+            **challenge,
+            "session_status": session.session_status.value,
+            "round_type": round_type.value,
+            **progress,
+        }
 
     @staticmethod
     def _is_schedule_date_duplicate(error: IntegrityError) -> bool:
@@ -144,17 +205,19 @@ class AttendanceService:
                 status_code=500,
                 detail="Cấu hình cửa sổ điểm danh không hợp lệ.",
             )
-        window = min(
-            timedelta(minutes=configured_minutes),
-            duration / 2,
+        check_in_minutes = max(
+            configured_minutes,
+            session.late_after_minutes + configured_minutes,
         )
+        check_in_window = min(timedelta(minutes=check_in_minutes), duration / 2)
+        check_out_window = min(timedelta(minutes=configured_minutes), duration / 2)
         return {
             AttendanceRoundType.CHECK_IN: (
                 session.scheduled_start_at,
-                session.scheduled_start_at + window,
+                session.scheduled_start_at + check_in_window,
             ),
             AttendanceRoundType.CHECK_OUT: (
-                session.scheduled_end_at - window,
+                session.scheduled_end_at - check_out_window,
                 session.scheduled_end_at,
             ),
         }
@@ -171,6 +234,100 @@ class AttendanceService:
         if check_out_start <= now <= check_out_end:
             return AttendanceRoundType.CHECK_OUT
         return None
+
+    @staticmethod
+    def _round_record_is_complete(record: AttendanceRoundRecord | None) -> bool:
+        return bool(
+            record
+            and record.marked_at
+            and record.attendance_status in (
+                AttendanceStatus.PRESENT,
+                AttendanceStatus.LATE,
+            )
+        )
+
+    @classmethod
+    def _require_valid_check_in_for_checkout(
+        cls,
+        round_type: AttendanceRoundType,
+        check_in_record: AttendanceRoundRecord | None,
+    ) -> None:
+        if (
+            round_type == AttendanceRoundType.CHECK_OUT
+            and not cls._round_record_is_complete(check_in_record)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Chưa có lượt CHECK_IN hợp lệ cho phiên này; không thể CHECK_OUT.",
+            )
+
+    @classmethod
+    def _attendance_progress_state(
+        cls,
+        session: AttendanceSession,
+        by_round: Dict[AttendanceRoundType, AttendanceRoundRecord],
+        now: datetime,
+    ) -> tuple[str, AttendanceRoundType | None]:
+        check_in = by_round.get(AttendanceRoundType.CHECK_IN)
+        check_out = by_round.get(AttendanceRoundType.CHECK_OUT)
+        check_in_complete = cls._round_record_is_complete(check_in)
+        check_out_complete = cls._round_record_is_complete(check_out)
+        if check_in_complete and check_out_complete:
+            return "ALL_ROUNDS_COMPLETED", None
+        if check_in and not check_in_complete:
+            return "CHECK_IN_WINDOW_CLOSED", None
+        if check_out and not check_out_complete:
+            return "CHECK_OUT_WINDOW_CLOSED", None
+
+        check_in_start, check_in_end = cls._round_windows(session)[
+            AttendanceRoundType.CHECK_IN
+        ]
+        check_out_start, check_out_end = cls._round_windows(session)[
+            AttendanceRoundType.CHECK_OUT
+        ]
+        if not check_in_complete:
+            if now < check_in_start:
+                return "WAITING_FOR_CHECK_IN", None
+            if now <= check_in_end:
+                return "READY_FOR_CHECK_IN", AttendanceRoundType.CHECK_IN
+            return "CHECK_IN_WINDOW_CLOSED", None
+        if now < check_out_start:
+            return "WAITING_FOR_CHECK_OUT", None
+        if now <= check_out_end:
+            return "READY_FOR_CHECK_OUT", AttendanceRoundType.CHECK_OUT
+        return "CHECK_OUT_WINDOW_CLOSED", None
+
+    @classmethod
+    def _round_results_payload(
+        cls, by_round: Dict[AttendanceRoundType, AttendanceRoundRecord]
+    ) -> Dict[str, Dict[str, Any]]:
+        return {
+            round_type.value: {
+                "completed": cls._round_record_is_complete(by_round.get(round_type)),
+                "attendance_status": (
+                    by_round[round_type].attendance_status.value
+                    if round_type in by_round
+                    else None
+                ),
+                "marked_at": (
+                    by_round[round_type].marked_at.isoformat()
+                    if round_type in by_round and by_round[round_type].marked_at
+                    else None
+                ),
+            }
+            for round_type in AttendanceRoundType
+        }
+
+    @staticmethod
+    def _attendance_status_for_round(
+        session: AttendanceSession,
+        round_type: AttendanceRoundType,
+        now: datetime,
+    ) -> AttendanceStatus:
+        late_at = session.scheduled_start_at + timedelta(minutes=session.late_after_minutes)
+        if round_type == AttendanceRoundType.CHECK_OUT or now <= late_at:
+            return AttendanceStatus.PRESENT
+        return AttendanceStatus.LATE
 
     @staticmethod
     def _update_session_summary(
@@ -694,9 +851,17 @@ class AttendanceService:
             AttendanceRoundRecord.student_id == student.id,
             AttendanceRoundRecord.round_type == round_type,
         ).with_for_update().first()
+        check_in_record = None
+        if round_type == AttendanceRoundType.CHECK_OUT:
+            check_in_record = db.query(AttendanceRoundRecord).filter(
+                AttendanceRoundRecord.attendance_session_id == session.id,
+                AttendanceRoundRecord.student_id == student.id,
+                AttendanceRoundRecord.round_type == AttendanceRoundType.CHECK_IN,
+            ).with_for_update().first()
+            cls._require_valid_check_in_for_checkout(round_type, check_in_record)
         if round_record:
             raise HTTPException(
-                status_code=400,
+                status_code=409,
                 detail=(
                     f"Bạn đã hoàn tất lượt {round_type.value} lúc "
                     f"{(round_record.marked_at or round_record.created_at).strftime('%H:%M:%S')}."
@@ -720,6 +885,17 @@ class AttendanceService:
             "FRONTAL", "LEFT", "RIGHT"
         }:
             raise HTTPException(status_code=409, detail="Challenge điểm danh không hợp lệ.")
+
+        round_record = db.query(AttendanceRoundRecord).filter(
+            AttendanceRoundRecord.attendance_session_id == session.id,
+            AttendanceRoundRecord.student_id == student.id,
+            AttendanceRoundRecord.round_type == round_type,
+        ).with_for_update().first()
+        if round_record:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Bạn đã hoàn tất lượt {round_type.value}; không thể ghi nhận trùng.",
+            )
 
         # 4. Kiểm tra hồ sơ khuôn mặt của sinh viên
         face_profile = db.query(FaceProfile).filter(
@@ -813,12 +989,54 @@ class AttendanceService:
                 detail=f"Nhận diện không khớp! Điểm tương đồng {similarity:.2f} chưa đạt ngưỡng yêu cầu ({match_result['threshold']:.2f})."
             )
 
+        session = db.query(AttendanceSession).filter(
+            AttendanceSession.id == session.id
+        ).with_for_update().first()
+        if not session or session.session_status != SessionStatus.OPEN:
+            raise HTTPException(
+                status_code=409,
+                detail="Phiên điểm danh đã đóng trong khi khuôn mặt đang được xác thực.",
+            )
+        marked_at = cls._server_now()
+        if cls._round_for_time(session, marked_at) != round_type:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cửa sổ {round_type.value} đã đóng trong khi khuôn mặt đang được xác thực.",
+            )
+
+        round_record = db.query(AttendanceRoundRecord).filter(
+            AttendanceRoundRecord.attendance_session_id == session.id,
+            AttendanceRoundRecord.student_id == student.id,
+            AttendanceRoundRecord.round_type == round_type,
+        ).with_for_update().first()
+        if round_record:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Lượt {round_type.value} đã được ghi nhận trong một yêu cầu khác.",
+            )
+        if round_type == AttendanceRoundType.CHECK_OUT:
+            check_in_record = db.query(AttendanceRoundRecord).filter(
+                AttendanceRoundRecord.attendance_session_id == session.id,
+                AttendanceRoundRecord.student_id == student.id,
+                AttendanceRoundRecord.round_type == AttendanceRoundType.CHECK_IN,
+            ).with_for_update().first()
+            cls._require_valid_check_in_for_checkout(round_type, check_in_record)
+
+        record = db.query(AttendanceRecord).filter(
+            AttendanceRecord.attendance_session_id == session.id,
+            AttendanceRecord.student_id == student.id,
+        ).with_for_update().first()
+        if record and record.attendance_source == AttendanceSource.MANUAL:
+            raise HTTPException(
+                status_code=400,
+                detail="Bản ghi điểm danh của bạn đã được giảng viên điều chỉnh thủ công, không thể ghi đè bằng nhận diện khuôn mặt.",
+            )
+
         # 10. Xác định trạng thái PRESENT hoặc LATE theo thời gian ân hạn (Grace Period)
-        late_at = session.scheduled_start_at + timedelta(minutes=session.late_after_minutes)
-        new_status = (
-            AttendanceStatus.PRESENT
-            if round_type == AttendanceRoundType.CHECK_OUT or now <= late_at
-            else AttendanceStatus.LATE
+        new_status = cls._attendance_status_for_round(
+            session,
+            round_type,
+            marked_at,
         )
         if record is None:
             record = AttendanceRecord(
@@ -836,13 +1054,30 @@ class AttendanceService:
             student_id=student.id,
             round_type=round_type,
             attendance_status=new_status,
-            marked_at=now,
+            marked_at=marked_at,
             updated_by=student.user_id,
             recognition_status=RecognitionStatus.MATCHED,
             similarity_score=similarity,
             attendance_source=AttendanceSource.FACE,
         ))
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as error:
+            db.rollback()
+            error_text = str(error.orig).lower()
+            if (
+                "uq_attendance_round_session_student_type" in error_text
+                or (
+                    "attendance_round_records.attendance_session_id" in error_text
+                    and "attendance_round_records.student_id" in error_text
+                    and "attendance_round_records.round_type" in error_text
+                )
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Lượt {round_type.value} đã được ghi nhận trong một yêu cầu khác.",
+                ) from error
+            raise
         cls._update_session_summary(
             db, session, student.id, record, finalized=False
         )
@@ -853,16 +1088,26 @@ class AttendanceService:
         db.commit()
 
         status_vi = "Có mặt đúng giờ" if new_status == AttendanceStatus.PRESENT else "Đi muộn"
+        round_records = db.query(AttendanceRoundRecord).filter(
+            AttendanceRoundRecord.attendance_session_id == session.id,
+            AttendanceRoundRecord.student_id == student.id,
+        ).all()
+        by_round = {item.round_type: item for item in round_records}
+        attendance_state, _ = cls._attendance_progress_state(
+            session, by_round, cls._server_now()
+        )
         return {
             "success": True,
             "attendance_status": new_status.value,
             "round_type": round_type.value,
+            "attendance_state": attendance_state,
+            "rounds": cls._round_results_payload(by_round),
             "session_attendance_status": record.attendance_status.value,
             "student_id": student.id,
             "student_code": student.student_code,
             "similarity_score": similarity,
             "message": f"Điểm danh thành công: {status_vi}! (Điểm tương đồng: {similarity:.2f})",
-            "marked_at": now
+            "marked_at": marked_at
         }
 
     @staticmethod

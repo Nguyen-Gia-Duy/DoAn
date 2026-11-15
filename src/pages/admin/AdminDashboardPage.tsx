@@ -57,38 +57,38 @@ export const AdminDashboardPage: React.FC = () => {
   }
 
   const statCards = [
-    { title: 'Tổng sinh viên', value: stats.total_students, icon: <GraduationCap className="w-6 h-6 text-blue-600" />, bg: 'bg-blue-50 dark:bg-blue-950/40' },
-    { title: 'Giảng viên', value: stats.total_lecturers, icon: <Users className="w-6 h-6 text-indigo-600" />, bg: 'bg-indigo-50 dark:bg-indigo-950/40' },
-    { title: 'Khoa đào tạo', value: stats.total_departments, icon: <Building2 className="w-6 h-6 text-emerald-600" />, bg: 'bg-emerald-50 dark:bg-emerald-950/40' },
-    { title: 'Lớp học phần', value: stats.total_class_sections, icon: <BookOpen className="w-6 h-6 text-amber-600" />, bg: 'bg-amber-50 dark:bg-amber-950/40' },
-    { title: 'Phiên điểm danh', value: stats.total_attendance_sessions, icon: <CalendarCheck className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-50 dark:bg-purple-950/40' },
-    { title: 'Tỷ lệ chuyên cần', value: `${stats.overall_attendance_rate}%`, icon: <TrendingUp className="w-6 h-6 text-teal-600" />, bg: 'bg-teal-50 dark:bg-teal-950/40' },
+    { title: 'Tổng sinh viên', value: stats.total_students, icon: <GraduationCap className="w-6 h-6 text-blue-600" />, bg: 'bg-blue-50 dark:bg-blue-950/40', emphasis: 'md:col-span-2 lg:col-span-2' },
+    { title: 'Giảng viên', value: stats.total_lecturers, icon: <Users className="w-6 h-6 text-indigo-600" />, bg: 'bg-indigo-50 dark:bg-indigo-950/40', emphasis: '' },
+    { title: 'Khoa đào tạo', value: stats.total_departments, icon: <Building2 className="w-6 h-6 text-emerald-600" />, bg: 'bg-emerald-50 dark:bg-emerald-950/40', emphasis: '' },
+    { title: 'Lớp học phần', value: stats.total_class_sections, icon: <BookOpen className="w-6 h-6 text-amber-600" />, bg: 'bg-amber-50 dark:bg-amber-950/40', emphasis: '' },
+    { title: 'Phiên điểm danh', value: stats.total_attendance_sessions, icon: <CalendarCheck className="w-6 h-6 text-purple-600" />, bg: 'bg-purple-50 dark:bg-purple-950/40', emphasis: '' },
+    { title: 'Tỷ lệ chuyên cần', value: `${stats.overall_attendance_rate}%`, icon: <TrendingUp className="w-6 h-6 text-teal-600" />, bg: 'bg-teal-50 dark:bg-teal-950/40', emphasis: '' },
   ];
 
   return (
     <div className="p-6 lg:p-8 space-y-8">
-      {/* Title */}
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-          BẢNG ĐIỀU KHIỂN QUẢN TRỊ VIÊN
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Giám sát thời gian thực quy trình đào tạo và thống kê điểm danh sinh trắc học khuôn mặt AI
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            BẢNG ĐIỀU KHIỂN QUẢN TRỊ VIÊN
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Tổng quan hoạt động và hiệu quả điểm danh của hệ thống.
+          </p>
+        </div>
       </div>
 
-      {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         {statCards.map((card, idx) => (
           <div
             key={idx}
-            className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col justify-between"
+            className={`p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col justify-between ${card.emphasis} ${idx === 0 ? 'ring-1 ring-blue-200 dark:ring-blue-800/80 bg-blue-50/70 dark:bg-blue-950/40' : ''}`}
           >
             <div className={`w-10 h-10 rounded-xl ${card.bg} flex items-center justify-center mb-3`}>
               {card.icon}
             </div>
             <div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white">{card.value}</div>
+              <div className={`font-bold text-slate-900 dark:text-white ${idx === 0 ? 'text-2xl' : 'text-xl'}`}>{card.value}</div>
               <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{card.title}</div>
             </div>
           </div>
@@ -109,10 +109,10 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.attendance_trends || []} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+              <BarChart data={stats.attendance_trends || []} margin={{ top: 10, right: 10, left: -20, bottom: 4 }} barGap={12}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#cbd5e1" opacity={0.7} />
                 <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: '#1e293b',
@@ -123,47 +123,46 @@ export const AdminDashboardPage: React.FC = () => {
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Bar dataKey="present" name="Có mặt (PRESENT)" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="late" name="Đi muộn (LATE)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="absent" name="Vắng mặt (ABSENT)" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="present" name="Có mặt" fill="#22c55e" radius={[6, 6, 0, 0]} barSize={36} />
+                <Bar dataKey="late" name="Đi muộn" fill="#f59e0b" radius={[6, 6, 0, 0]} barSize={36} />
+                <Bar dataKey="absent" name="Vắng mặt" fill="#ef4444" radius={[6, 6, 0, 0]} barSize={36} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Security & Anomaly Card */}
         <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-red-500" />
+                <ShieldAlert className="w-5 h-5 text-amber-500" />
                 Cảnh báo Nhận diện AI
               </h2>
             </div>
-            <div className="space-y-3.5 text-xs">
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-400">Nỗ lực nhận diện thất bại:</span>
-                <span className="font-bold text-red-600 bg-red-100 dark:bg-red-950 px-2 py-0.5 rounded-lg">
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-3">
+                <span className="text-slate-700 dark:text-slate-200">Lượt nhận diện cần kiểm tra</span>
+                <span className="font-bold text-rose-700 bg-rose-100 dark:bg-rose-950 dark:text-rose-300 px-2 py-0.5 rounded-lg">
                   {stats.failed_attempts_count} lượt
                 </span>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-400">Sinh viên đi muộn hôm nay:</span>
-                <span className="font-bold text-amber-600 bg-amber-100 dark:bg-amber-950 px-2 py-0.5 rounded-lg">
-                  {stats.late_count} sinh viên
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3">
+                <span className="text-slate-700 dark:text-slate-200">Lượt nhận diện không thành công</span>
+                <span className="font-bold text-amber-700 bg-amber-100 dark:bg-amber-950 dark:text-amber-300 px-2 py-0.5 rounded-lg">
+                  {stats.failed_attempts_count} lượt
                 </span>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-400">Sinh viên vắng buổi học:</span>
-                <span className="font-bold text-slate-700 dark:text-slate-300">
-                  {stats.absent_count} sinh viên
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
+                <span className="text-slate-700 dark:text-slate-200">Cảnh báo nhận diện gần đây</span>
+                <span className="font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg">
+                  {stats.failed_attempts_count > 0 ? `${stats.failed_attempts_count} cảnh báo` : 'Chưa có cảnh báo nhận diện'}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-            Hệ thống tự động ghi nhật ký mọi nỗ lực không khớp hoặc nghi vấn gian lận vào bảng <code>recognition_attempts</code>.
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+            {stats.failed_attempts_count > 0 ? 'Hệ thống đang theo dõi các trường hợp nhận diện cần kiểm tra.' : 'Chưa có cảnh báo nhận diện trong khoảng thời gian gần đây.'}
           </div>
         </div>
       </div>

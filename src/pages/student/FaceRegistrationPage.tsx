@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import {
@@ -21,6 +22,9 @@ type ChallengePose = Exclude<PoseStep, 'COMPLETED'>;
 
 export const FaceRegistrationPage: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isUpdateMode = searchParams.get('mode') === 'update';
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -45,6 +49,7 @@ export const FaceRegistrationPage: React.FC = () => {
   const [stabilityCounter, setStabilityCounter] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [consentGiven, setConsentGiven] = useState<boolean>(false);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [registeredProfile, setRegisteredProfile] = useState<any>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const analysisInProgress = useRef(false);
@@ -71,7 +76,9 @@ export const FaceRegistrationPage: React.FC = () => {
         }
         setPadEvaluationStatus(data.pad_model?.evaluation_status || 'not_evaluated');
         if (ready) {
-          api.post('/face-profiles/challenge', {})
+          api.post('/face-profiles/challenge', {
+            purpose: isUpdateMode ? 'UPDATE' : 'REGISTRATION',
+          })
             .then(({ data: challenge }) => {
               if (!isActive) return;
               setChallengeId(challenge.challenge_id);
@@ -101,7 +108,7 @@ export const FaceRegistrationPage: React.FC = () => {
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [isUpdateMode]);
 
   // Khởi động Camera
   useEffect(() => {
@@ -157,7 +164,12 @@ export const FaceRegistrationPage: React.FC = () => {
       const response = await api.post('/face-profiles/verify-pose', { image_base64: frameBase64 });
       const pose = response.data;
       setLiveFeedback(pose.feedback || 'Đang phân tích khuôn mặt...');
-      const validPose = pose.face_detected && pose.is_clear && pose.is_bright && pose.pose_type === step;
+      const validPose = pose.face_detected
+        && pose.is_clear
+        && pose.is_bright
+        && pose.pad_available
+        && pose.is_live
+        && pose.pose_type === step;
       setStabilityCounter(validPose ? 4 : 0);
       if (validPose) triggerPoseCapture(step, frameBase64);
     } catch (requestError: any) {
@@ -224,18 +236,27 @@ export const FaceRegistrationPage: React.FC = () => {
       setRegistrationError('Bạn cần đồng ý với mục đích và cách xử lý dữ liệu sinh trắc học.');
       return;
     }
+    if (isUpdateMode && !currentPassword) {
+      setRegistrationError('Nhập mật khẩu hiện tại để xác thực danh tính trước khi cập nhật.');
+      return;
+    }
 
     setIsProcessing(true);
     setRegistrationError(null);
     try {
       const imagesByPose = { FRONTAL: frontalImage, LEFT: leftImage, RIGHT: rightImage };
-      const res = await api.post('/face-profiles/register', {
-        challenge_id: challengeId,
-        challenge_frames: challengeActions.map((action) => imagesByPose[action]),
-        consent_biometric: true,
-      });
+      const res = await api.post(
+        isUpdateMode ? '/face-profiles/update' : '/face-profiles/register',
+        {
+          challenge_id: challengeId,
+          challenge_frames: challengeActions.map((action) => imagesByPose[action]),
+          consent_biometric: true,
+          ...(isUpdateMode ? { current_password: currentPassword } : {}),
+        }
+      );
 
       setRegisteredProfile(res.data);
+      setCurrentPassword('');
     } catch (err: any) {
       setRegistrationError(err.response?.data?.detail || 'Không thể lưu hồ sơ khuôn mặt. Vui lòng thử lại.');
     } finally {
@@ -254,7 +275,9 @@ export const FaceRegistrationPage: React.FC = () => {
     setChallengeId(null);
     setChallengeActions([]);
     setChallengeIndex(0);
-    api.post('/face-profiles/challenge', {})
+    api.post('/face-profiles/challenge', {
+      purpose: isUpdateMode ? 'UPDATE' : 'REGISTRATION',
+    })
       .then(({ data: challenge }) => {
         setChallengeId(challenge.challenge_id);
         setChallengeActions(challenge.actions);
@@ -270,8 +293,7 @@ export const FaceRegistrationPage: React.FC = () => {
     if (!confirm('Bạn có chắc chắn muốn thu hồi sự đồng ý và hủy kích hoạt mẫu sinh trắc học khuôn mặt?')) return;
     try {
       await api.delete('/face-profiles/revoke');
-      setLiveFeedback('Đã thu hồi hồ sơ khuôn mặt; lịch sử điểm danh của bạn vẫn được giữ.');
-      handleReset();
+      navigate('/account');
     } catch (err: any) {
       setRegistrationError(err.response?.data?.detail || 'Không thể thu hồi hồ sơ khuôn mặt.');
     }
@@ -284,10 +306,10 @@ export const FaceRegistrationPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <ShieldCheck className="w-7 h-7 text-blue-600" />
-            ĐĂNG KÝ KHUÔN MẶT ĐA GÓC TỰ ĐỘNG
+            {isUpdateMode ? 'CẬP NHẬT KHUÔN MẶT ĐA GÓC' : 'ĐĂNG KÝ KHUÔN MẶT ĐA GÓC TỰ ĐỘNG'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Hệ thống yêu cầu ba tư thế theo thứ tự ngẫu nhiên do máy chủ cấp. Mẫu khuôn mặt chỉ được lưu sau khi máy chủ xác minh đủ các bước bảo mật.
+            Hệ thống yêu cầu ba tư thế theo thứ tự ngẫu nhiên do máy chủ cấp. {isUpdateMode ? 'Cập nhật cần mật khẩu hiện tại, sự đồng ý và xác minh PAD; hồ sơ cũ chỉ được thay sau khi toàn bộ kiểm tra thành công.' : 'Mẫu khuôn mặt chỉ được lưu sau khi máy chủ xác minh đủ các bước bảo mật.'}
           </p>
         </div>
 
@@ -516,7 +538,7 @@ export const FaceRegistrationPage: React.FC = () => {
               ) : (
                 <>
                   <Lock className="w-4 h-4" />
-                  Đăng ký hồ sơ khuôn mặt
+                  {isUpdateMode ? 'Cập nhật khuôn mặt' : 'Đăng ký hồ sơ khuôn mặt'}
                 </>
               )}
             </button>
@@ -524,6 +546,19 @@ export const FaceRegistrationPage: React.FC = () => {
 
           {/* Consent Checkbox & Revoke Option */}
           <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+            {isUpdateMode && (
+              <label className="block font-medium text-slate-700 dark:text-slate-300">
+                Mật khẩu hiện tại để xác thực lại
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                />
+              </label>
+            )}
             <label className="flex items-start gap-2 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"

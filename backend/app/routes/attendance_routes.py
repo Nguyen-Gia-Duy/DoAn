@@ -5,7 +5,7 @@ from backend.app.core.dependencies import get_current_user, require_roles
 from backend.app.controllers.attendance_controller import attendance_controller
 from backend.app.schemas.attendance import (
     FaceRegisterRequest, FaceChallengeRequest, FaceProfileRejectRequest,
-    VerifyPoseRequest, AttendanceSessionCreate, FaceCheckInRequest,
+    FaceProfileUpdateRequest, VerifyPoseRequest, AttendanceSessionCreate, FaceCheckInRequest,
     AttendanceAdjustmentCreate
 )
 from backend.app.models.user import User
@@ -29,6 +29,15 @@ def register_face(
     db: Session = Depends(get_db)
 ):
     return attendance_controller.register_face(request, current_user, data, db)
+
+@router.post("/face-profiles/update", summary="Cập nhật hồ sơ khuôn mặt sau khi xác thực lại", dependencies=[Depends(require_roles(["STUDENT"]))])
+def update_face(
+    request: Request,
+    data: FaceProfileUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return attendance_controller.update_face(request, current_user, data, db)
 
 @router.post("/face-profiles/verify-pose", summary="Phân tích góc quay và chất lượng ảnh tức thời cho auto-capture", dependencies=[Depends(get_current_user)])
 def verify_pose(data: VerifyPoseRequest, current_user: User = Depends(get_current_user)):

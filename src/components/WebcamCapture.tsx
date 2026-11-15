@@ -1,18 +1,23 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Camera, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+import api from '../services/api';
 
 interface WebcamCaptureProps {
   onCapture: (imageBase64: string) => void;
+  onCameraError?: (message: string) => void;
   actionButtonText?: string;
   isProcessing?: boolean;
   challengeAction?: string;
+  autoCapture?: boolean;
 }
 
 export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
   onCapture,
+  onCameraError,
   actionButtonText = 'Chụp ảnh & Điểm danh',
   isProcessing = false,
   challengeAction,
+  autoCapture = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -21,9 +26,26 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [isFaceAligned, setIsFaceAligned] = useState<boolean>(true);
+  const [liveFeedback, setLiveFeedback] = useState('Đang chờ khung hình đạt yêu cầu.');
+  const analysisInProgress = useRef(false);
+  const stableFrames = useRef(0);
+  const captureSent = useRef(false);
+  const onCaptureRef = useRef(onCapture);
+  const onCameraErrorRef = useRef(onCameraError);
+  const mountedRef = useRef(false);
+  const cameraRequestRef = useRef(0);
+
+  useEffect(() => {
+    onCaptureRef.current = onCapture;
+  }, [onCapture]);
+
+  useEffect(() => {
+    onCameraErrorRef.current = onCameraError;
+  }, [onCameraError]);
 
   // Khởi động Camera thiết bị
   const startCamera = async () => {
+    const requestId = ++cameraRequestRef.current;
     try {
       setCameraError(null);
       const mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -34,6 +56,10 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
         },
         audio: false,
       });
+      if (!mountedRef.current || requestId !== cameraRequestRef.current) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = mediaStream;
       setStream(mediaStream);
       if (videoRef.current) {
@@ -41,16 +67,23 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
       }
     } catch (err: any) {
       console.error('Camera access error:', err);
-      setCameraError(
-        'Không thể mở webcam hoặc quyền truy cập camera bị từ chối. Challenge yêu cầu camera; ảnh tải lên không được chấp nhận.'
-      );
+      if (mountedRef.current && requestId === cameraRequestRef.current) {
+        const message =
+          'Không thể mở webcam hoặc quyền truy cập camera bị từ chối. Challenge yêu cầu camera; ảnh tải lên không được chấp nhận.';
+        setCameraError(message);
+        onCameraErrorRef.current?.(message);
+      }
     }
   };
 
   useEffect(() => {
-    startCamera();
+    mountedRef.current = true;
+    void startCamera();
     return () => {
+      mountedRef.current = false;
+      cameraRequestRef.current += 1;
       streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
     };
   }, []);
 
@@ -58,24 +91,108 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
     setCapturedImage(null);
   }, [challengeAction]);
 
-  // Chụp ảnh từ khung hình video hiện tại
-  const captureFrame = () => {
-    if (!videoRef.current || !canvasRef.current) return;
+  useEffect(() => {
+    stableFrames.current = 0;
+    captureSent.current = false;
+    setLiveFeedback('Đang kiểm tra khuôn mặt, chất lượng ảnh và PAD.');
+  }, [challengeAction, autoCapture]);
+
+  useEffect(() => {
+    if (!autoCapture || !challengeAction || isProcessing || cameraError) return;
+
+    let active = true;
+    const analyzeFrame = async () => {
+      if (
+        !active ||
+        analysisInProgress.current ||
+        captureSent.current ||
+        !videoRef.current ||
+        videoRef.current.readyState !== 4
+      ) return;
+      const frame = getCurrentFrame();
+      if (!frame) return;
+
+      analysisInProgress.current = true;
+      try {
+        const { data } = await api.post('/face-profiles/verify-pose', {
+          image_base64: frame,
+        });
+        if (!active) return;
+        const feedback = data.feedback || 'Đang xác minh khuôn mặt...';
+        if (
+          !data.face_detected
+          || data.pose_type === 'MULTIPLE'
+          || !data.is_clear
+          || !data.is_bright
+        ) {
+          setLiveFeedback(`Chất lượng khung hình: ${feedback}`);
+        } else if (!data.pad_available) {
+          setLiveFeedback(`PAD chưa khả dụng: ${feedback}`);
+        } else if (!data.is_live) {
+          setLiveFeedback(`PAD không xác nhận khuôn mặt trực tiếp: ${feedback}`);
+        } else {
+          setLiveFeedback(feedback);
+        }
+        const frameIsValid = data.face_detected
+          && data.pose_type === challengeAction
+          && data.is_clear
+          && data.is_bright
+          && data.pad_available
+          && data.is_live;
+        stableFrames.current = frameIsValid ? stableFrames.current + 1 : 0;
+        if (stableFrames.current >= 2 && !captureSent.current) {
+          captureSent.current = true;
+          setLiveFeedback('Đã xác minh PAD và chất lượng. Đang gửi khung hình.');
+          streamRef.current?.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+          setStream(null);
+          onCaptureRef.current(frame);
+        }
+      } catch (error) {
+        if (!active) return;
+        const detail = (
+          error as { response?: { data?: { detail?: unknown } } }
+        ).response?.data?.detail;
+        setLiveFeedback(
+          typeof detail === 'string'
+            ? `Lỗi xác minh từ máy chủ: ${detail}`
+            : 'Không thể xác minh khung hình với máy chủ.'
+        );
+      } finally {
+        analysisInProgress.current = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => void analyzeFrame(), 1600);
+    void analyzeFrame();
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [autoCapture, challengeAction, isProcessing, cameraError]);
+
+  const getCurrentFrame = () => {
+    if (!videoRef.current || !canvasRef.current) return null;
     const video = videoRef.current;
     const canvas = canvasRef.current;
     canvas.width = video.videoWidth || 640;
     canvas.height = video.videoHeight || 480;
 
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
 
     // Flip canvas horizontally to match mirror preview
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const base64 = canvas.toDataURL('image/jpeg', 0.92);
-    setCapturedImage(base64);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  };
+
+  // Chụp ảnh từ khung hình video hiện tại
+  const captureFrame = () => {
+    const base64 = getCurrentFrame();
+    if (base64) setCapturedImage(base64);
   };
 
   const retakePhoto = () => {
@@ -135,6 +252,11 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
                   ? `Challenge máy chủ: ${challengeAction === 'FRONTAL' ? 'nhìn thẳng' : challengeAction === 'LEFT' ? 'quay trái' : 'quay phải'}`
                   : 'Căn chỉnh khuôn mặt vào khung elip'}
               </span>
+              {autoCapture && (
+                <span role="status" className="mt-2 inline-block bg-slate-900/75 px-3.5 py-1.5 text-xs text-white rounded-full">
+                  {liveFeedback}
+                </span>
+              )}
             </div>
           </>
         )}
@@ -152,7 +274,11 @@ export const WebcamCapture: React.FC<WebcamCaptureProps> = ({
 
       {/* Điều khiển Action Buttons */}
       <div className="mt-5 w-full flex items-center justify-center gap-3">
-        {capturedImage ? (
+        {autoCapture ? (
+          <p role="status" className="text-center text-sm text-slate-600 dark:text-slate-300">
+            {isProcessing ? 'Đang gửi khung hình đã xác minh...' : liveFeedback}
+          </p>
+        ) : capturedImage ? (
           <>
             <button
               onClick={retakePhoto}

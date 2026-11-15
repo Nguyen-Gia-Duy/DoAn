@@ -6,6 +6,7 @@ export interface Column<T> {
   accessorKey?: keyof T;
   cell?: (item: T) => React.ReactNode;
   className?: string;
+  headerClassName?: string;
 }
 
 export interface DataTableFilter<T> {
@@ -42,7 +43,9 @@ export function DataTable<T extends { id?: number | string }>({
       const matchesSearch = !searchTerm.trim() || !searchFilter || searchFilter(item, searchTerm.trim());
       const matchesFilters = filters.every((filter, index) => {
         const selectedValue = filterValues[index];
-        return !selectedValue || filter.getValue(item) === selectedValue;
+        if (!selectedValue) return true;
+        const itemVal = filter.getValue(item);
+        return itemVal === selectedValue || itemVal.split(',').includes(selectedValue);
       });
       return matchesSearch && matchesFilters;
     });
@@ -55,20 +58,20 @@ export function DataTable<T extends { id?: number | string }>({
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
       {/* Table Toolbar */}
-      <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-col sm:flex-row gap-2 w-full">
-          <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder={searchPlaceholder}
-            className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white placeholder-slate-400"
-          />
+      <div className="p-4 sm:p-5 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-0">
+          <div className="relative w-full sm:w-72 lg:w-80 shrink-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white placeholder-slate-400 transition-colors"
+            />
           </div>
           {filters.map((filter, index) => (
             <select
@@ -79,7 +82,7 @@ export function DataTable<T extends { id?: number | string }>({
                 setFilterValues((current) => ({ ...current, [index]: event.target.value }));
                 setCurrentPage(1);
               }}
-              className="w-full sm:w-auto px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-200"
+              className="w-full sm:w-auto px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             >
               <option value="">Tất cả {filter.label.toLowerCase()}</option>
               {filter.options.map((option) => (
@@ -89,7 +92,11 @@ export function DataTable<T extends { id?: number | string }>({
           ))}
         </div>
 
-        {actions && <div className="flex items-center gap-3 w-full sm:w-auto justify-end">{actions}</div>}
+        {actions && (
+          <div className="flex items-center gap-3 shrink-0 self-end xl:self-center justify-end">
+            {actions}
+          </div>
+        )}
       </div>
 
       {/* Table Content */}
@@ -98,7 +105,7 @@ export function DataTable<T extends { id?: number | string }>({
           <thead>
             <tr className="bg-slate-50/75 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold uppercase tracking-wider">
               {columns.map((col, idx) => (
-                <th key={idx} className={`py-3.5 px-4 sm:px-6 ${col.className || ''}`}>
+                <th key={idx} className={`py-3.5 px-4 sm:px-6 ${col.headerClassName ?? col.className ?? ''}`}>
                   {col.header}
                 </th>
               ))}
@@ -109,7 +116,7 @@ export function DataTable<T extends { id?: number | string }>({
               paginatedData.map((item, rowIdx) => (
                 <tr
                   key={item.id ?? rowIdx}
-                  className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                  className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                 >
                   {columns.map((col, colIdx) => (
                     <td key={colIdx} className={`py-4 px-4 sm:px-6 text-slate-700 dark:text-slate-300 ${col.className || ''}`}>
@@ -137,7 +144,7 @@ export function DataTable<T extends { id?: number | string }>({
       </div>
 
       {/* Pagination Footer */}
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+      <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
         <div>
           Hiển thị{' '}
           <span className="font-semibold text-slate-700 dark:text-slate-200">

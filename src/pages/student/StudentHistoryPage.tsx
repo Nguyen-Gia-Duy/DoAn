@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import DataTable, { Column } from '../../components/DataTable';
 import { AttendanceRecord } from '../../types';
 import api from '../../services/api';
-import { AlertCircle, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertCircle, Clock } from 'lucide-react';
+import { formatDisplayDateTime, getAttendanceStatusBadgeClass, getAttendanceStatusLabel } from '../../utils/display';
 
 interface StudentAttendanceRecord extends AttendanceRecord {
   section_code: string;
@@ -41,8 +42,7 @@ export const StudentHistoryPage: React.FC = () => {
       accessorKey: 'marked_at',
       cell: (i) => (
         <span className="text-xs text-slate-500">
-          {i.marked_at ? new Date(i.marked_at).toLocaleTimeString('vi-VN') : '—'}{' '}
-          {i.session_date ? new Date(i.session_date).toLocaleDateString('vi-VN') : '—'}
+          {formatDisplayDateTime(i.marked_at || i.session_date, '—')}
         </span>
       ),
     },
@@ -53,20 +53,11 @@ export const StudentHistoryPage: React.FC = () => {
     {
       header: 'Kết quả điểm danh',
       accessorKey: 'attendance_status',
-      cell: (i) =>
-        i.attendance_status === 'PRESENT' ? (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            <CheckCircle2 className="w-3.5 h-3.5" /> CÓ MẶT ĐÚNG GIỜ
-          </span>
-        ) : i.attendance_status === 'LATE' ? (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            <Clock className="w-3.5 h-3.5" /> ĐI MUỘN
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
-            <XCircle className="w-3.5 h-3.5" /> VẮNG MẶT
-          </span>
-        ),
+      cell: (i) => (
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${getAttendanceStatusBadgeClass(i.attendance_status)}`}>
+          {getAttendanceStatusLabel(i.attendance_status)}
+        </span>
+      ),
     },
     {
       header: 'Lượt vào / ra',
@@ -77,7 +68,7 @@ export const StudentHistoryPage: React.FC = () => {
             return (
               <div key={roundType}>
                 <span className="text-slate-400">{roundType === 'CHECK_IN' ? 'Vào: ' : 'Ra: '}</span>
-                <span className="font-medium">{round?.attendance_status || 'Chưa có dữ liệu lượt'}</span>
+                <span className="font-medium">{round ? getAttendanceStatusLabel(round.attendance_status) : 'Chưa có dữ liệu lượt'}</span>
               </div>
             );
           })}

@@ -83,8 +83,8 @@ class AcademicController:
 
     # 5. Subjects
     @staticmethod
-    def get_subjects(db: Session):
-        return academic_service.get_subjects(db)
+    def get_subjects(db: Session, department_id: Optional[int] = None):
+        return academic_service.get_subjects(db, department_id)
 
     @staticmethod
     def create_subject(data: SubjectCreate, db: Session):
@@ -121,8 +121,13 @@ class AcademicController:
 
     # 7. Class sections
     @staticmethod
-    def get_class_sections(lecturer_id: Optional[int], semester_id: Optional[int], db: Session):
-        return academic_service.get_class_sections(db, lecturer_id, semester_id)
+    def get_class_sections(
+        lecturer_id: Optional[int],
+        semester_id: Optional[int],
+        db: Session,
+        department_id: Optional[int] = None,
+    ):
+        return academic_service.get_class_sections(db, lecturer_id, semester_id, department_id)
 
     @staticmethod
     def create_class_section(data: ClassSectionCreate, db: Session):
@@ -152,8 +157,14 @@ class AcademicController:
 
     # 9. Schedules
     @staticmethod
-    def get_schedules(lecturer_id: Optional[int], db: Session):
-        return academic_service.get_schedules(db, lecturer_id)
+    def get_schedules(
+        lecturer_id: Optional[int],
+        db: Session,
+        department_id: Optional[int] = None,
+        semester_id: Optional[int] = None,
+        subject_id: Optional[int] = None,
+    ):
+        return academic_service.get_schedules(db, lecturer_id, department_id, semester_id, subject_id)
 
     @staticmethod
     def create_schedule(data: ScheduleCreate, db: Session):

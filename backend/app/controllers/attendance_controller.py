@@ -4,9 +4,8 @@ from backend.app.services.attendance_service import attendance_service
 from backend.app.services.face_service import face_service
 from backend.app.schemas.attendance import (
     FaceRegisterRequest, FaceChallengeRequest, AttendanceSessionCreate,
-    FaceCheckInRequest, AttendanceAdjustmentCreate
+    FaceProfileUpdateRequest, FaceCheckInRequest, AttendanceAdjustmentCreate
 )
-from backend.app.services.face_challenge_service import face_challenge_service
 from backend.app.models.user import User
 
 class AttendanceController:
@@ -29,6 +28,23 @@ class AttendanceController:
         )
 
     @staticmethod
+    def update_face(request: Request, current_user: User, data: FaceProfileUpdateRequest, db: Session):
+        if not current_user.student:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail="Chỉ tài khoản sinh viên mới được cập nhật khuôn mặt.")
+        ip = request.client.host if request.client else None
+        return face_service.update_face_profile(
+            db=db,
+            student_id=current_user.student.id,
+            challenge_id=data.challenge_id,
+            challenge_frames=data.challenge_frames,
+            consent_biometric=data.consent_biometric,
+            current_password=data.current_password,
+            user_id=current_user.id,
+            ip_address=ip,
+        )
+
+    @staticmethod
     def create_face_challenge(current_user: User, data: FaceChallengeRequest, db: Session):
         if not current_user.student:
             from fastapi import HTTPException
@@ -40,7 +56,13 @@ class AttendanceController:
                 current_user.student.id,
                 data.session_code,
             )
-        return face_challenge_service.issue(db, current_user.id, "REGISTRATION")
+        if data.purpose == "UPDATE":
+            return face_service.create_update_challenge(
+                db, current_user.id, current_user.student.id
+            )
+        return face_service.create_registration_challenge(
+            db, current_user.id, current_user.student.id
+        )
 
     @staticmethod
     def verify_pose(current_user: User, image_base64: str):

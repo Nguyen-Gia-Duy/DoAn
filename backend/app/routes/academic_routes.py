@@ -142,8 +142,8 @@ def deactivate_lecturer(lecturer_id: int, db: Session = Depends(get_db)):
 
 # 5. Subjects
 @router.get("/subjects", summary="Danh sách môn học", dependencies=[Depends(require_roles(["ADMIN"]))])
-def list_subjects(db: Session = Depends(get_db)):
-    return academic_controller.get_subjects(db)
+def list_subjects(department_id: Optional[int] = None, db: Session = Depends(get_db)):
+    return academic_controller.get_subjects(db, department_id)
 
 @router.get("/subjects/{subject_id}", summary="Chi tiết môn học", dependencies=[Depends(require_roles(["ADMIN"]))])
 def get_subject(subject_id: int, db: Session = Depends(get_db)):
@@ -209,6 +209,7 @@ def deactivate_classroom(classroom_id: int, db: Session = Depends(get_db)):
 def list_class_sections(
     lecturer_id: Optional[int] = None,
     semester_id: Optional[int] = None,
+    department_id: Optional[int] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -218,7 +219,7 @@ def list_class_sections(
             from fastapi import HTTPException
             raise HTTPException(status_code=403, detail="Không tìm thấy hồ sơ giảng viên.")
         lecturer_id = current_user.lecturer.id
-    return academic_controller.get_class_sections(lecturer_id, semester_id, db)
+    return academic_controller.get_class_sections(lecturer_id, semester_id, db, department_id)
 
 @router.get("/class-sections/{section_id}", summary="Chi tiết lớp học phần", dependencies=[Depends(require_roles(["ADMIN", "LECTURER"]))])
 def get_class_section(
@@ -312,15 +313,21 @@ def get_schedule(
     return _record_by_id(academic_controller.get_schedules(lecturer_id, db), schedule_id)
 
 @router.get("/schedules", summary="Danh sách lịch học", dependencies=[Depends(require_roles(["ADMIN", "LECTURER"]))])
-def list_schedules(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_schedules(
+    department_id: Optional[int] = None,
+    semester_id: Optional[int] = None,
+    subject_id: Optional[int] = None,
+    lecturer_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     roles = {ur.role.role_name for ur in current_user.user_roles if ur.role}
-    lecturer_id = None
     if "ADMIN" not in roles:
         if not current_user.lecturer:
             from fastapi import HTTPException
             raise HTTPException(status_code=403, detail="Không tìm thấy hồ sơ giảng viên.")
         lecturer_id = current_user.lecturer.id
-    return academic_controller.get_schedules(lecturer_id, db)
+    return academic_controller.get_schedules(lecturer_id, db, department_id, semester_id, subject_id)
 
 @router.patch("/schedules/{schedule_id}", summary="Cập nhật lịch học", dependencies=[Depends(require_roles(["ADMIN", "LECTURER"]))])
 def update_schedule(

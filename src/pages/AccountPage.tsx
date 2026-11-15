@@ -1,6 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import axios from 'axios';
 import { AlertCircle, UserRound } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 
 interface AccountProfile {
@@ -14,13 +15,26 @@ interface AccountProfile {
   administrative_class_name: string | null;
 }
 
+interface FaceProfileStatus {
+  registered: boolean;
+  profile: {
+    id: number;
+    status: string;
+    created_at: string;
+  } | null;
+}
+
 const errorMessage = (error: unknown) =>
   axios.isAxiosError(error)
     ? error.response?.data?.detail || 'Không thể thực hiện thao tác.'
     : 'Không thể thực hiện thao tác.';
 
 export const AccountPage: React.FC = () => {
+  const navigate = useNavigate();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [faceStatus, setFaceStatus] = useState<FaceProfileStatus | null>(null);
+  const [faceStatusLoading, setFaceStatusLoading] = useState(false);
+  const [faceStatusError, setFaceStatusError] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -38,6 +52,19 @@ export const AccountPage: React.FC = () => {
         if (!active) return;
         setProfile(data);
         setPhone(data.phone || '');
+        if (data.roles.includes('STUDENT')) {
+          setFaceStatusLoading(true);
+          api.get<FaceProfileStatus>('/face-profiles/status')
+            .then(({ data: status }) => {
+              if (active) setFaceStatus(status);
+            })
+            .catch((requestError: unknown) => {
+              if (active) setFaceStatusError(errorMessage(requestError));
+            })
+            .finally(() => {
+              if (active) setFaceStatusLoading(false);
+            });
+        }
       })
       .catch((requestError: unknown) => {
         if (active) setError(errorMessage(requestError));
@@ -96,7 +123,6 @@ export const AccountPage: React.FC = () => {
     <div className="mx-auto max-w-3xl space-y-6 p-6 lg:p-8">
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-black"><UserRound className="h-6 w-6 text-blue-600" />Hồ sơ và tài khoản</h1>
-        <p className="mt-2 text-sm text-slate-500">Thông tin định danh và học vụ chỉ hiển thị; bạn chỉ có thể cập nhật số điện thoại.</p>
       </header>
 
       {(error || message) && (
@@ -123,6 +149,41 @@ export const AccountPage: React.FC = () => {
           </button>
         </form>
       </section>
+
+      {profile.roles.includes('STUDENT') && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="font-bold">Quản lý khuôn mặt</h2>
+          <p className="mt-2 text-sm text-slate-500">
+            Trạng thái:{' '}
+            <strong className="text-slate-800 dark:text-slate-200">
+              {faceStatusLoading
+                ? 'Đang kiểm tra...'
+                : faceStatusError
+                  ? 'Không thể tải trạng thái'
+                  : faceStatus?.registered
+                    ? 'Đã đăng ký và đang hoạt động'
+                    : faceStatus?.profile?.status === 'REVOKED'
+                      ? 'Đã thu hồi'
+                      : faceStatus?.profile?.status === 'RE_ENROLLMENT_REQUIRED'
+                        ? 'Cần đăng ký/cập nhật lại'
+                        : 'Chưa đăng ký'}
+            </strong>
+          </p>
+          {faceStatusError && <p role="alert" className="mt-2 text-sm text-red-600">{faceStatusError}</p>}
+          <button
+            type="button"
+            disabled={faceStatusLoading || !!faceStatusError}
+            onClick={() => navigate(
+              faceStatus?.profile
+                ? '/student/register-face?mode=update'
+                : '/student/register-face'
+            )}
+            className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {faceStatus?.profile ? 'Cập nhật khuôn mặt' : 'Đăng ký khuôn mặt'}
+          </button>
+        </section>
+      )}
 
       <form onSubmit={changePassword} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="font-bold">Đổi mật khẩu</h2>

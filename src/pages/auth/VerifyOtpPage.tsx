@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { CheckCircle, AlertCircle, RefreshCw, Mail, Clock, ArrowLeft } from 'lucide-react';
+import UniversityBrand from '../../components/UniversityBrand';
 
 export const VerifyOtpPage: React.FC = () => {
   const navigate = useNavigate();
@@ -85,6 +86,10 @@ export const VerifyOtpPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-xl px-4 flex justify-center mb-6">
+        <UniversityBrand variant="hero" />
+      </div>
+
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <Link
           to="/login"

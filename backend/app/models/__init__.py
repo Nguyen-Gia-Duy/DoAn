@@ -29,9 +29,11 @@ from backend.app.models.attendance_review_request import (
 from backend.app.models.audit_log import AuditLog
 from backend.app.models.email_otp import EmailOTP, OTPPurpose
 from backend.app.models.face_challenge import FaceChallenge
+from backend.app.models.department_subject import department_subjects
 
 __all__ = [
     "Base",
+    "department_subjects",
     "Role",
     "User",
     "AccountStatus",

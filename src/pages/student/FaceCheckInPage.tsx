@@ -3,24 +3,104 @@ import { WebcamCapture } from '../../components/WebcamCapture';
 import api from '../../services/api';
 import { CheckCircle2, AlertCircle, KeyRound } from 'lucide-react';
 
-interface EligibleSession {
+interface ValidatedSession {
   session_code: string;
   section_code: string;
   subject_name: string;
-  lecturer_name: string;
   session_date: string;
-  room: string | null;
   scheduled_start_at: string;
   scheduled_end_at: string;
-  current_round: 'CHECK_IN' | 'CHECK_OUT' | null;
+  session_status: string;
+  round_type: 'CHECK_IN' | 'CHECK_OUT' | null;
 }
 
 type ChallengeAction = 'FRONTAL' | 'LEFT' | 'RIGHT';
+type AttendanceState =
+  | 'READY_FOR_CHECK_IN'
+  | 'WAITING_FOR_CHECK_OUT'
+  | 'READY_FOR_CHECK_OUT'
+  | 'ALL_ROUNDS_COMPLETED'
+  | 'WAITING_FOR_CHECK_IN'
+  | 'CHECK_IN_WINDOW_CLOSED'
+  | 'CHECK_OUT_WINDOW_CLOSED';
+type CheckInErrorType =
+  | 'PAD_FAILED'
+  | 'FACE_MISMATCH'
+  | 'IMAGE_QUALITY'
+  | 'CHALLENGE_INVALID'
+  | 'CAMERA_ERROR'
+  | 'SERVER_ERROR'
+  | 'REQUEST_REJECTED';
+
+interface RoundResult {
+  completed: boolean;
+  attendance_status: string | null;
+  marked_at: string | null;
+}
+
+const EMPTY_ROUNDS: Record<'CHECK_IN' | 'CHECK_OUT', RoundResult> = {
+  CHECK_IN: { completed: false, attendance_status: null, marked_at: null },
+  CHECK_OUT: { completed: false, attendance_status: null, marked_at: null },
+};
+
+const attendanceStateMessages: Record<AttendanceState, string> = {
+  READY_FOR_CHECK_IN: 'Đã đến thời gian điểm danh đầu giờ.',
+  WAITING_FOR_CHECK_OUT: 'Đã ghi nhận CHECK_IN. Vui lòng chờ cửa sổ CHECK_OUT.',
+  READY_FOR_CHECK_OUT: 'Đã đến thời gian điểm danh cuối giờ.',
+  ALL_ROUNDS_COMPLETED: 'Bạn đã hoàn thành cả CHECK_IN và CHECK_OUT.',
+  WAITING_FOR_CHECK_IN: 'Chưa đến cửa sổ điểm danh đầu giờ.',
+  CHECK_IN_WINDOW_CLOSED: 'Cửa sổ CHECK_IN đã đóng.',
+  CHECK_OUT_WINDOW_CLOSED: 'Cửa sổ CHECK_OUT đã đóng.',
+};
+
+const checkInErrorLabels: Record<CheckInErrorType, string> = {
+  PAD_FAILED: 'PAD không xác nhận được ảnh là khuôn mặt trực tiếp.',
+  FACE_MISMATCH: 'Khuôn mặt không khớp hồ sơ đã đăng ký.',
+  IMAGE_QUALITY: 'Ảnh hoặc tư thế chưa đạt yêu cầu.',
+  CHALLENGE_INVALID: 'Challenge không hợp lệ, đã dùng hoặc hết hạn.',
+  CAMERA_ERROR: 'Camera không hoạt động.',
+  SERVER_ERROR: 'Máy chủ không thể xử lý yêu cầu.',
+  REQUEST_REJECTED: 'Yêu cầu điểm danh bị từ chối.',
+};
+
+const classifyCheckInError = (error: unknown) => {
+  const response = (typeof error === 'object' && error !== null
+    ? error as {
+      response?: {
+        status?: number;
+        data?: { detail?: unknown };
+      };
+    }
+    : undefined)?.response;
+  const detail = response?.data?.detail;
+  const message = typeof detail === 'string'
+    ? detail
+    : 'Không thể kết nối dịch vụ điểm danh. Vui lòng thử lại.';
+  const normalized = message.toLocaleLowerCase('vi');
+  let type: CheckInErrorType = 'REQUEST_REJECTED';
+  if (!response || (response.status !== undefined && response.status >= 500)) {
+    type = 'SERVER_ERROR';
+  } else if (normalized.includes('pad') || normalized.includes('giả mạo')) {
+    type = 'PAD_FAILED';
+  } else if (normalized.includes('không khớp') || normalized.includes('ngưỡng yêu cầu')) {
+    type = 'FACE_MISMATCH';
+  } else if (
+    normalized.includes('chất lượng')
+    || normalized.includes('phát hiện')
+    || normalized.includes('challenge yêu cầu nhìn')
+  ) {
+    type = 'IMAGE_QUALITY';
+  } else if (normalized.includes('challenge')) {
+    type = 'CHALLENGE_INVALID';
+  }
+  return { type, message };
+};
 
 export const FaceCheckInPage: React.FC = () => {
   const [sessionCode, setSessionCode] = useState('');
-  const [eligibleSessions, setEligibleSessions] = useState<EligibleSession[]>([]);
-  const [sessionListError, setSessionListError] = useState<string | null>(null);
+  const [validatedSession, setValidatedSession] = useState<ValidatedSession | null>(null);
+  const [attendanceState, setAttendanceState] = useState<AttendanceState | null>(null);
+  const [roundResults, setRoundResults] = useState(EMPTY_ROUNDS);
   const [padReady, setPadReady] = useState(false);
   const [padNotice, setPadNotice] = useState<string | null>(null);
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -34,25 +114,10 @@ export const FaceCheckInPage: React.FC = () => {
     status: string;
     round_type?: string;
     similarity_score?: number;
+    errorType?: CheckInErrorType;
     message: string;
     time?: string;
   } | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    api.get<EligibleSession[]>('/student/me/attendance-sessions')
-      .then(({ data }) => {
-        if (!active) return;
-        setEligibleSessions(data);
-        if (data.length === 1) setSessionCode(data[0].session_code);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-        setSessionListError(typeof detail === 'string' ? detail : 'Không thể tải danh sách phiên đã ghi danh.');
-      });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -112,20 +177,29 @@ export const FaceCheckInPage: React.FC = () => {
         status: res.data?.attendance_status || 'PRESENT',
         round_type: res.data?.round_type,
         similarity_score: res.data?.similarity_score,
-        message: res.data?.message,
+        message:
+  res.data?.round_type === 'CHECK_IN'
+    ? 'Điểm danh đầu giờ thành công!'
+    : res.data?.round_type === 'CHECK_OUT'
+      ? 'Điểm danh cuối giờ thành công!'
+      : 'Điểm danh thành công!',
         time: res.data?.marked_at
           ? new Date(res.data.marked_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
           : undefined,
       });
-    } catch (err: any) {
+      setAttendanceState(res.data?.attendance_state ?? null);
+      setRoundResults(res.data?.rounds ?? EMPTY_ROUNDS);
+    } catch (err: unknown) {
       setChallengeId(null);
       setChallengeActions([]);
       setChallengeFrames([]);
       setChallengeIndex(0);
+      const { type, message } = classifyCheckInError(err);
       setCheckInResult({
         success: false,
         status: 'ERROR',
-        message: err.response?.data?.detail || 'Không thể kết nối dịch vụ điểm danh. Vui lòng thử lại.',
+        errorType: type,
+        message,
       });
     } finally {
       requestInProgress.current = false;
@@ -152,23 +226,88 @@ export const FaceCheckInPage: React.FC = () => {
       });
       return;
     }
+    requestInProgress.current = true;
     setCheckInResult(null);
     setIsProcessing(true);
     try {
       const { data } = await api.post('/attendance-records/challenge', {
         session_code: normalizedSessionCode,
       });
+      const allowedStates: AttendanceState[] = [
+        'READY_FOR_CHECK_IN',
+        'WAITING_FOR_CHECK_OUT',
+        'READY_FOR_CHECK_OUT',
+        'ALL_ROUNDS_COMPLETED',
+        'WAITING_FOR_CHECK_IN',
+        'CHECK_IN_WINDOW_CLOSED',
+        'CHECK_OUT_WINDOW_CLOSED',
+      ];
+      if (
+        !data.session
+        || !allowedStates.includes(data.attendance_state)
+        || !data.rounds?.CHECK_IN
+        || !data.rounds?.CHECK_OUT
+      ) {
+        setChallengeId(null);
+        setChallengeActions([]);
+        setCheckInResult({
+          success: false,
+          status: 'ERROR',
+          errorType: 'SERVER_ERROR',
+          message: 'Phản hồi trạng thái điểm danh từ máy chủ không hợp lệ.',
+        });
+        return;
+      }
+      setValidatedSession(data.session);
+      setAttendanceState(data.attendance_state);
+      setRoundResults(data.rounds);
+      if (
+        data.attendance_state !== 'READY_FOR_CHECK_IN'
+        && data.attendance_state !== 'READY_FOR_CHECK_OUT'
+      ) {
+        setChallengeId(null);
+        setChallengeActions([]);
+        setChallengeFrames([]);
+        setChallengeIndex(0);
+        return;
+      }
+      const validActions = Array.isArray(data.actions)
+        && data.actions.length === 3
+        && data.actions.every((action: string) => ['FRONTAL', 'LEFT', 'RIGHT'].includes(action))
+        && new Set(data.actions).size === 3;
+      const expectedRound = data.attendance_state === 'READY_FOR_CHECK_IN'
+        ? 'CHECK_IN'
+        : 'CHECK_OUT';
+      if (
+        typeof data.challenge_id !== 'string'
+        || !data.challenge_id
+        || !validActions
+        || data.round_type !== expectedRound
+      ) {
+        setChallengeId(null);
+        setChallengeActions([]);
+        setCheckInResult({
+          success: false,
+          status: 'ERROR',
+          errorType: 'CHALLENGE_INVALID',
+          message: 'Challenge PAD từ máy chủ thiếu thông tin hoặc không hợp lệ.',
+        });
+        return;
+      }
       setChallengeId(data.challenge_id);
       setChallengeActions(data.actions);
       setChallengeIndex(0);
       setChallengeFrames([]);
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const { type, message } = classifyCheckInError(error);
       setCheckInResult({
         success: false,
         status: 'ERROR',
-        message: error.response?.data?.detail || 'Không thể tạo challenge PAD.',
+        errorType: type,
+        message,
       });
     } finally {
+      requestInProgress.current = false;
       setIsProcessing(false);
     }
   };
@@ -185,7 +324,34 @@ export const FaceCheckInPage: React.FC = () => {
     void handleCheckIn(challengeId, updatedFrames);
   };
 
-  const selectedSession = eligibleSessions.find((session) => session.session_code === sessionCode);
+  const handleCameraError = (message: string) => {
+    setChallengeId(null);
+    setChallengeActions([]);
+    setChallengeFrames([]);
+    setChallengeIndex(0);
+    setCheckInResult({
+      success: false,
+      status: 'CAMERA_ERROR',
+      errorType: 'CAMERA_ERROR',
+      message,
+    });
+  };
+
+  const handleCancelChallenge = () => {
+    if (requestInProgress.current) return;
+    setChallengeId(null);
+    setChallengeActions([]);
+    setChallengeFrames([]);
+    setChallengeIndex(0);
+    setCheckInResult({
+      success: false,
+      status: 'CANCELLED',
+      errorType: 'REQUEST_REJECTED',
+      message: 'Đã kết thúc lượt xác thực. Bạn có thể thử lại.',
+    });
+  };
+
+  const selectedSession = validatedSession;
 
   return (
     <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
@@ -200,59 +366,65 @@ export const FaceCheckInPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Session code selection */}
+      {/* Session code entry */}
       <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xs">
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-blue-600" />
           <span>Mã phiên</span>
         </label>
-        {eligibleSessions.length > 0 && (
-          <select
-            value={eligibleSessions.some((session) => session.session_code === sessionCode) ? sessionCode : ''}
-            onChange={(event) => {
-              const selected = eligibleSessions.find((session) => session.session_code === event.target.value);
-              if (selected) setSessionCode(selected.session_code);
-            }}
-            className="mb-3 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800"
-          >
-            <option value="">Chọn buổi thuộc học phần đã ghi danh</option>
-            {eligibleSessions.map((session) => (
-              <option key={session.session_code} value={session.session_code}>
-                {session.subject_name} · {session.section_code} · {session.session_code}
-              </option>
-            ))}
-          </select>
-        )}
         <div className="flex flex-col sm:flex-row items-center gap-2">
           <input
             type="text"
             required
+            disabled={!!challengeId || isProcessing}
             value={sessionCode}
-            onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
+            onChange={(e) => {
+              setSessionCode(e.target.value.toUpperCase());
+              setValidatedSession(null);
+              setAttendanceState(null);
+              setRoundResults(EMPTY_ROUNDS);
+            }}
             placeholder="DD-ABC234"
             maxLength={9}
             autoComplete="off"
             className="w-full sm:flex-1 px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold tracking-wider text-slate-900 dark:text-white"
           />
         </div>
-        {sessionListError && <p role="alert" className="mt-2 text-xs text-amber-700">{sessionListError} Bạn vẫn có thể nhập mã phiên do giảng viên cung cấp.</p>}
-        {!eligibleSessions.length && !sessionListError && <p className="mt-2 text-xs text-slate-500">Không có phiên đang mở trong các lớp đã ghi danh. Có thể nhập mã phiên do giảng viên cung cấp.</p>}
         {selectedSession && (
           <div className="mt-4 rounded-xl bg-blue-50 p-4 text-sm dark:bg-blue-950/40">
             <p className="font-bold">{selectedSession.subject_name} · Lớp {selectedSession.section_code}</p>
-            <p className="mt-1 text-slate-600 dark:text-slate-300">Giảng viên: {selectedSession.lecturer_name} · Ngày: {selectedSession.session_date} · Phòng: {selectedSession.room || 'Chưa cập nhật'}</p>
-            <p className="mt-1 text-slate-600 dark:text-slate-300">Giờ học: {selectedSession.scheduled_start_at.slice(11, 16)}–{selectedSession.scheduled_end_at.slice(11, 16)} · Lượt hiện tại: {
-              selectedSession.current_round === 'CHECK_IN' ? 'Đầu giờ'
-                : selectedSession.current_round === 'CHECK_OUT' ? 'Cuối giờ'
-                  : 'Chưa hoặc đã ngoài cửa sổ điểm danh'
+            <p className="mt-1 text-slate-600 dark:text-slate-300">Ngày: {selectedSession.session_date}</p>
+            <p className="mt-1 text-slate-600 dark:text-slate-300">Giờ học: {selectedSession.scheduled_start_at.slice(11, 16)}–{selectedSession.scheduled_end_at.slice(11, 16)} · Lượt đã xác minh: {
+              selectedSession.round_type === 'CHECK_IN'
+                ? 'Đầu giờ'
+                : selectedSession.round_type === 'CHECK_OUT' ? 'Cuối giờ' : 'Chưa có'
             }</p>
+            <p className="mt-1 text-slate-600 dark:text-slate-300">Trạng thái phiên: {selectedSession.session_status === 'OPEN' ? 'Đang mở' : selectedSession.session_status}</p>
+            {attendanceState && (
+              <p role="status" className="mt-2 font-semibold text-blue-700 dark:text-blue-300">
+                {attendanceStateMessages[attendanceState]}
+              </p>
+            )}
           </div>
         )}
-          {padNotice && (
-            <p role="status" className={`mt-3 rounded-xl border p-3 text-xs ${padReady ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-red-300 bg-red-50 text-red-900'}`}>
-              {padNotice}
-            </p>
-          )}
+        {validatedSession && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {(['CHECK_IN', 'CHECK_OUT'] as const).map((round) => (
+              <div key={round} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                  {round === 'CHECK_IN' ? 'CHECK_IN · Đầu giờ' : 'CHECK_OUT · Cuối giờ'}
+                </p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  {roundResults[round].completed
+                    ? `${roundResults[round].attendance_status === 'LATE' ? 'Đi muộn' : 'Đã ghi nhận'}${roundResults[round].marked_at ? ` · ${new Date(roundResults[round].marked_at).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}` : ''}`
+                    : roundResults[round].attendance_status
+                      ? `Chưa hoàn tất · ${roundResults[round].attendance_status}`
+                      : 'Chưa điểm danh'}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Result Card */}
@@ -269,6 +441,11 @@ export const FaceCheckInPage: React.FC = () => {
               {checkInResult.success ? <CheckCircle2 className="w-7 h-7" /> : <AlertCircle className="w-7 h-7" />}
             </div>
             <div>
+              {!checkInResult.success && checkInResult.errorType && (
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide">
+                  {checkInErrorLabels[checkInResult.errorType]}
+                </div>
+              )}
               <div className="text-base font-extrabold">{checkInResult.message}</div>
               <div className="text-xs opacity-90 mt-1 flex items-center gap-3">
                 <span>
@@ -279,17 +456,16 @@ export const FaceCheckInPage: React.FC = () => {
                     Lượt: <strong>{checkInResult.round_type === 'CHECK_IN' ? 'Vào' : 'Ra'}</strong>
                   </span>
                 )}
-                {checkInResult.similarity_score && (
-                  <span>
-                    Độ khớp khuôn mặt: <strong>{(checkInResult.similarity_score * 100).toFixed(1)}%</strong>
-                  </span>
-                )}
               </div>
             </div>
           </div>
 
           <div className={`px-4 py-2 rounded-2xl bg-white dark:bg-slate-900 border font-black text-sm ${checkInResult.success ? 'border-emerald-200 dark:border-emerald-700/60 text-emerald-600 dark:text-emerald-400' : 'border-red-200 dark:border-red-700/60 text-red-600 dark:text-red-400'}`}>
-            {checkInResult.status === 'PRESENT' ? 'CÓ MẶT (PRESENT)' : checkInResult.status === 'LATE' ? 'ĐI MUỘN (LATE)' : 'CHƯA ĐIỂM DANH'}
+            {checkInResult.status === 'PRESENT'
+  ? 'CÓ MẶT'
+  : checkInResult.status === 'LATE'
+    ? 'ĐI MUỘN'
+    : 'CHƯA ĐIỂM DANH'}
           </div>
         </div>
       )}
@@ -300,10 +476,20 @@ export const FaceCheckInPage: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleBeginChallenge()}
-            disabled={!padReady || isProcessing}
+            disabled={!padReady || isProcessing || attendanceState === 'ALL_ROUNDS_COMPLETED'}
             className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isProcessing ? 'Đang tạo challenge...' : 'Bắt đầu challenge PAD'}
+            {isProcessing
+              ? 'Đang xác thực phiên...'
+              : attendanceState === 'ALL_ROUNDS_COMPLETED'
+                ? 'Đã hoàn thành đủ hai lượt'
+                : checkInResult && !checkInResult.success
+                  ? 'Thử lại'
+                  : attendanceState === 'WAITING_FOR_CHECK_OUT'
+                    || attendanceState === 'WAITING_FOR_CHECK_IN'
+                    || attendanceState?.endsWith('_WINDOW_CLOSED')
+                      ? 'Kiểm tra trạng thái điểm danh'
+                      : 'Bắt đầu điểm danh tự động'}
           </button>
         ) : (
           <>
@@ -312,13 +498,25 @@ export const FaceCheckInPage: React.FC = () => {
                 ? 'nhìn thẳng'
                 : challengeActions[challengeIndex] === 'LEFT' ? 'quay trái' : 'quay phải'}
             </p>
+            <p className="mb-4 text-center text-xs text-slate-600 dark:text-slate-300">
+              Giữ đúng tư thế theo hướng dẫn. Camera tự thu thập khung hình; không cần chụp thủ công.
+            </p>
             <WebcamCapture
               key={`${challengeId}-${challengeIndex}`}
               challengeAction={challengeActions[challengeIndex]}
               onCapture={handleChallengeCapture}
-              actionButtonText="Chụp bước challenge"
+              onCameraError={handleCameraError}
               isProcessing={isProcessing}
+              autoCapture
             />
+            <button
+              type="button"
+              onClick={handleCancelChallenge}
+              disabled={isProcessing}
+              className="mt-4 w-full rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200"
+            >
+              Kết thúc lượt / thử lại
+            </button>
           </>
         )}
       </div>

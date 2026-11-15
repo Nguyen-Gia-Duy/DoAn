@@ -16,7 +16,7 @@ def test_all_schema_tables_are_registered():
         "schedules", "schedule_change_logs", "face_profiles",
         "attendance_sessions", "attendance_records", "recognition_attempts",
         "attendance_round_records", "attendance_adjustments", "attendance_review_requests",
-        "face_challenges", "audit_logs", "email_otps",
+        "face_challenges", "audit_logs", "email_otps", "department_subjects",
     }
     assert set(Base.metadata.tables) == expected_tables
     configure_mappers()

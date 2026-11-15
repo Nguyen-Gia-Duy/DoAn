@@ -3,6 +3,7 @@ import DataTable, { Column } from '../../components/DataTable';
 import { AuditLog } from '../../types';
 import api from '../../services/api';
 import { AlertCircle, FileText } from 'lucide-react';
+import { formatDisplayDateTime, getAuditActionLabel, getAuditEntityLabel } from '../../utils/display';
 
 export const AuditLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -28,36 +29,32 @@ export const AuditLogsPage: React.FC = () => {
     {
       header: 'Thời gian',
       accessorKey: 'created_at',
-      cell: (i) => (
-        <span className="text-xs text-slate-500">
-          {new Date(i.created_at).toLocaleTimeString('vi-VN')} {new Date(i.created_at).toLocaleDateString('vi-VN')}
-        </span>
-      ),
+      cell: (i) => <span className="text-xs text-slate-500">{formatDisplayDateTime(i.created_at, '—')}</span>,
     },
     {
       header: 'Người thực hiện',
       accessorKey: 'user_name',
-      cell: (i) => <span className="font-semibold text-slate-800 dark:text-slate-200">{i.user_name}</span>,
+      cell: (i) => <span className="font-semibold text-slate-800 dark:text-slate-200">{i.user_name || 'Hệ thống'}</span>,
     },
     {
-      header: 'Hành động (Action)',
+      header: 'Hành động',
       accessorKey: 'action',
       cell: (i) => (
-        <span className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-mono text-xs font-semibold">
-          {i.action}
+        <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+          {getAuditActionLabel(i.action)}
         </span>
       ),
     },
     {
-      header: 'Bảng đối tượng',
+      header: 'Đối tượng',
       accessorKey: 'entity_type',
-      cell: (i) => <code className="text-xs font-mono text-slate-600 dark:text-slate-400">{i.entity_type}</code>,
+      cell: (i) => <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{getAuditEntityLabel(i.entity_type)}</span>,
     },
     {
-      header: 'Chi tiết (Details)',
+      header: 'Chi tiết',
       cell: (i) => (
-        <pre className="text-[11px] font-mono text-slate-500 max-w-xs truncate">
-          {JSON.stringify(i.details)}
+        <pre className="max-w-xs truncate text-[11px] font-mono text-slate-500">
+          {i.details ? JSON.stringify(i.details) : '—'}
         </pre>
       ),
     },
@@ -73,10 +70,10 @@ export const AuditLogsPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
           <FileText className="w-7 h-7 text-blue-600" />
-          NHẬT KÝ KIỂM TOÁN HỆ THỐNG (AUDIT LOGS)
+          Nhật ký hoạt động hệ thống
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Lưu vết toàn bộ thao tác thêm, sửa, xóa, đăng nhập và điểm danh của người dùng trong bảng <code>audit_logs</code>
+          Theo dõi các thao tác đăng nhập, quản lý tài khoản, điểm danh và hoạt động của người dùng trong hệ thống.
         </p>
       </div>
 

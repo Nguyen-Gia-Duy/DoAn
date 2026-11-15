@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { LogIn, AlertCircle } from 'lucide-react';
+import UniversityBrand from '../../components/UniversityBrand';
 
 export const LoginPage: React.FC = () => {
   const { login, user, activeRole } = useAuth();
@@ -42,18 +43,8 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex justify-center">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-sky-500 flex items-center justify-center text-white shadow-xl shadow-blue-500/25 font-black text-2xl tracking-wider">
-            FA
-          </div>
-        </div>
-        <h2 className="mt-4 text-center text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-          FACEATTEND ENTERPRISE
-        </h2>
-        <p className="mt-1 text-center text-xs text-slate-600 dark:text-slate-400">
-          Hệ thống Quản lý Sinh viên & Điểm danh Nhận diện Khuôn mặt AI
-        </p>
+      <div className="sm:mx-auto sm:w-full sm:max-w-xl px-4 flex justify-center">
+        <UniversityBrand variant="hero" />
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">

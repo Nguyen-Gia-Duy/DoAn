@@ -82,3 +82,27 @@ ONNX Runtime. Runtime sản phẩm chỉ cần ONNX Runtime. Các artifact trong
 4. Thử lần lượt ảnh in và video phát lại trên màn hình, ghi nhận mã lỗi/API,
    log và kết quả thủ công. Dừng thử nếu ứng dụng báo lỗi hoặc ghi nhận sai;
    các thử nghiệm này chưa được thực hiện trong lượt triển khai này.
+
+## Tiến độ Quản lý đào tạo và sidebar (2026-11-08)
+
+- Các thay đổi đang có trong worktree đã bổ sung quan hệ nhiều-nhiều môn học –
+  khoa, bộ lọc phụ thuộc khoa–môn–giảng viên trong form thêm/sửa lớp học phần,
+  và kiểm tra ràng buộc môn/khoa/giảng viên ở backend khi tạo/cập nhật lớp.
+- Danh sách lịch học đã có bộ lọc khoa, học kỳ, môn học và giảng viên ở giao
+  diện. API `/schedules` nhận các bộ lọc tương ứng; tham số `lecturer_id` do
+  quản trị viên chọn được hỗ trợ, còn yêu cầu từ giảng viên luôn bị giới hạn
+  vào hồ sơ của chính người gọi.
+- Backend tiếp tục kiểm tra phân quyền sửa lịch, thời gian/phòng hợp lệ và
+  xung đột phòng/giảng viên. Không thay đổi quy tắc xếp lịch trong phần này.
+- Header giữ chiều cao cố định; sidebar là phần tử trong vùng flex bên dưới
+  header và nội dung trang cuộn riêng, tránh thay đổi vị trí theo chiều cao
+  từng trang.
+- Đã kiểm tra DB theo hướng chỉ đọc: `alembic_version` là
+  `0006_department_subjects`; cả `department_subjects` và `face_challenges`
+  đều tồn tại. Không chạy migration hoặc thay đổi dữ liệu DB trong lượt này.
+- Kiểm thử backend mục tiêu: 3 passed, bao gồm quan hệ lớp học phần, giới hạn
+  bộ lọc lịch theo vai trò và từ chối trùng phòng/giảng viên.
+- `npm run lint`, `npm run build` và `git diff --check` đều thành công. Build
+  còn cảnh báo cấu hình `__dirname` của Vite và chunk JavaScript lớn hơn 500 kB.
+- Không khởi động lại ứng dụng hoặc thay đổi cổng 8000; chưa kiểm thử tương tác
+  trực tiếp trên trình duyệt.

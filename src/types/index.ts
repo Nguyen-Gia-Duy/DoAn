@@ -88,6 +88,8 @@ export interface Subject {
   credits: number;
   description?: string;
   is_active: boolean;
+  department_ids?: number[];
+  department_names?: string[];
 }
 
 export interface Semester {
@@ -118,6 +120,8 @@ export interface ClassSection {
   semester_name?: string;
   lecturer_id: number;
   lecturer_name?: string;
+  department_id?: number;
+  department_name?: string;
   capacity: number | null;
   current_enrollment: number;
   status: 'PLANNED' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -127,6 +131,18 @@ export interface ClassSection {
 export interface Schedule {
   id: number;
   class_section_id: number;
+  section_code?: string;
+  subject_id?: number;
+  subject_name?: string;
+  semester_id?: number;
+  semester_name?: string;
+  lecturer_id?: number;
+  lecturer_name?: string;
+  department_id?: number;
+  department_name?: string;
+  classroom_id?: number;
+  room_code?: string;
+  building_code?: string;
   weekday: number;
   starts_at: string;
   ends_at: string;

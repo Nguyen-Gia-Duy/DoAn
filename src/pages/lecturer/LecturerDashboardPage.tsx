@@ -38,9 +38,6 @@ export const LecturerDashboardPage: React.FC = () => {
       {/* Banner */}
       <div className="p-6 lg:p-8 bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 rounded-3xl text-white shadow-xl shadow-indigo-900/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-            CỔNG THÔNG TIN GIẢNG VIÊN
-          </span>
           <h1 className="text-2xl font-black mt-1">Xin chào, {user?.full_name || 'Giảng viên'}</h1>
           <p className="text-xs text-slate-300 mt-1">
             Mã giảng viên: <strong>{user?.lecturer_code || '—'}</strong>
